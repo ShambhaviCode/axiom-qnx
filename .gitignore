@@ -10,3 +10,6 @@ __pycache__/
 *.kev
 .DS_Store
 *.tsbuildinfo
+
+# on-target capture output (RUN-ON-QNX.bat)
+qnx-results/
