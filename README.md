@@ -2,6 +2,8 @@
 
 <p align="center"><b>Deterministic Systems Engineering Platform for QNX OS 8.0</b><br><i>Engineer the instant.</i></p>
 
+<p align="center"><a href="https://shambhavicode.github.io/axiom-qnx/"><b>▶ Open the live workstation</b></a> · runs in your browser with recorded sessions loaded, no install needed</p>
+
 ---
 
 AXIOM records what a real-time workload *actually did* on QNX: every release, lock, message and thread state, on one verified clock. It then explains why deadlines slipped, with every claim linked to the trace records that support it.
