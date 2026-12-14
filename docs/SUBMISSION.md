@@ -37,7 +37,9 @@ Source: the official rules at https://qnx.devpost.com/rules (read 2026-12-13). T
 >
 > *In the workstation:* eight screens, including a canvas Execution Observatory with synchronized probe and kernel lanes, a Scheduler Lab with priority-inversion analysis, IPC, timing, trace and benchmark views, and a Benchmark Studio whose tail-aware statistics catch regressions a standard test misses.
 >
-> *Result:* AXIOM reproduces unbounded priority inversion (N deadline misses) and confirms that `PTHREAD_PRIO_INHERIT` eliminates it (0 misses), with kernel evidence showing the lock holder preempted by a medium-priority thread. *(Replace N and the figures with your QNX numbers.)*
+> *Result:* On a Linux dev host (the POSIX build of the same probe), AXIOM reproduces unbounded priority inversion (153 deadline misses in 3001 jobs, 150 episodes matching the 40 ms interferer) and confirms that `PTHREAD_PRIO_INHERIT` eliminates it (0 misses). A standard bulk test misses the regression (p = 0.48); AXIOM's tail test catches it (p = 3.6e-68).
+>
+> *Status:* the QNX layer is written against the documented SDP 8.0 APIs and type-checked, but has not yet been compiled with `qcc` or run on a QNX target. `RUN-ON-QNX.bat` does the full build-capture-return run in one step on a Pi or QEMU target.
 
 ## Final pre-flight (do these in order)
 1. Build for your target and run the validation table in `docs/VALIDATION.md`.

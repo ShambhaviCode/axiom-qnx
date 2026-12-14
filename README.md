@@ -8,6 +8,8 @@
 
 AXIOM records what a real-time workload *actually did* on QNX: every release, lock, message and thread state, on one verified clock. It then explains why deadlines slipped, with every claim linked to the trace records that support it.
 
+> **Validation status (Dec 2026).** The QNX target code (`platform_qnx.c`, `resmgr_qnx.c`, `axiom-kev`) is written against the documented SDP 8.0 APIs and type-checked against their signatures, but it has **not yet been compiled with `qcc` or run on QNX hardware**. Every measured number in this repo comes from the POSIX build of the same probe on a Linux dev host, and each sample is labelled with where it came from. Running on QNX is one step: [`RUN-ON-QNX.bat`](RUN-ON-QNX.bat) (Windows + SDP 8.0) or the [Quick start](#3-capture-on-qnx-os-80) builds the probe, captures `baseline` / `inversion` / `inversion-pi` on a Pi or QEMU target, and brings the traces back. Details: [`docs/VALIDATION.md`](docs/VALIDATION.md).
+
 It has three parts with hard boundaries:
 
 | Part | Runs on | Does |

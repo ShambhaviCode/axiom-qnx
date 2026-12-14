@@ -2,6 +2,16 @@
 
 AXIOM is held to the standard it applies to traces: say what was verified, how, and what was not.
 
+## Status at submission
+| | Status |
+|---|---|
+| Probe core, ring, writer, AXT format | Built and tested (C tests, 2 M-event stress) |
+| Host engine, diagnostics, AI guard | Built and tested (29 tests) |
+| Priority-inversion experiment | Reproduced and diagnosed on a Linux dev host (POSIX build): 153 → 0 misses with priority inheritance |
+| Workstation | Built, deployed, loads all samples |
+| QNX layer (`platform_qnx.c`, `resmgr_qnx.c`, `axiom-kev`) | Type-checked against documented SDP 8.0 signatures. **Not yet compiled with `qcc`, not yet run on a QNX target** |
+| One-step QNX run | `RUN-ON-QNX.bat` / `target/scripts/qnx-validate.sh` are ready; no QNX target was available to the author before the deadline |
+
 ## Automated tests
 | Suite | Command | What it proves | Status (2026-12-13, Linux x86_64 dev host) |
 |---|---|---|---|
