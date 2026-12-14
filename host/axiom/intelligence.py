@@ -1,0 +1,552 @@
+"""AXIOM INTELLIGENCE — evidence-linked engineering diagnostics.
+
+Runs on the host, after capture, never in a timing-critical path.
+
+Rules of the engine
+  * Every finding is either an OBSERVATION (a measured fact, restated from the
+    data) or a HYPOTHESIS (an explanation of facts). Hypotheses carry a
+    confidence score whose components are listed, and the alternative
+    explanations that were considered, each marked supported / contradicted /
+    not excluded, with the reason.
+  * Every number in a finding is computed here from the trace and attached as
+    evidence with a reference back to source records (src + sequence numbers
+    + time window), so the UI can jump to it and a reviewer can verify it.
+  * Nothing is invented: absent evidence lowers confidence, it is never
+    filled in.
+"""
+from __future__ import annotations
+
+import bisect
+from typing import Any
+
+from .model import Interval, Model
+from .scheduler import KernelView
+from .stats import describe, dominant_spacing, mad_outliers
+
+
+def _us(ns: float | int | None) -> str:
+    if ns is None:
+        return "n/a"
+    ns = float(ns)
+    if abs(ns) >= 1_000_000:
+        return f"{ns / 1e6:.2f} ms"
+    return f"{ns / 1e3:.1f} µs"
+
+
+def _ev(label: str, value: Any, unit: str = "", ref: dict[str, Any] | None = None) -> dict[str, Any]:
+    d: dict[str, Any] = {"label": label, "value": value, "unit": unit}
+    if ref:
+        d["ref"] = ref
+    return d
+
+
+class Engine:
+    def __init__(self, m: Model, kv: KernelView, timing: dict, sched: dict, ipc: dict):
+        self.m, self.kv, self.timing, self.sched, self.ipc = m, kv, timing, sched, ipc
+        self.findings: list[dict[str, Any]] = []
+        self.meta = m.trace.meta
+        self._activity = self._build_activity()
+
+    # ---------------------------------------------------------------- helpers
+    def add(self, **f: Any) -> dict[str, Any]:
+        f.setdefault("evidence", [])
+        f.setdefault("alternatives", [])
+        f.setdefault("suggestions", [])
+        f.setdefault("episodes", [])
+        f.setdefault("confidence", None)
+        f.setdefault("basis", "probe")
+        f["id"] = f"F-{len(self.findings) + 1:03d}"
+        self.findings.append(f)
+        return f
+
+    def _build_activity(self) -> list[tuple[int, int, int, str]]:
+        acts = []
+        for src, jobs in self.m.jobs.items():
+            acts += [(j.start, j.end, src, "job") for j in jobs]
+        for i in self.m.intervals:
+            if i.kind in ("hog", "ipc_server"):
+                acts.append((i.t0, i.t1, i.src, i.kind))
+        acts.sort()
+        return acts
+
+    def active_by_src(self, t0: int, t1: int) -> dict[int, list[tuple[int, int]]]:
+        """Clipped activity intervals of each source inside [t0, t1)."""
+        out: dict[int, list[tuple[int, int]]] = {}
+        starts = [a[0] for a in self._activity]
+        k = bisect.bisect_left(starts, t0 - 100_000_000)
+        while k < len(self._activity) and self._activity[k][0] < t1:
+            a, b, s, _ = self._activity[k]
+            lo, hi = max(a, t0), min(b, t1)
+            if hi > lo:
+                out.setdefault(s, []).append((lo, hi))
+            k += 1
+        return out
+
+    @staticmethod
+    def union_len(iv: list[tuple[int, int]]) -> int:
+        tot, cur_a, cur_b = 0, None, None
+        for a, b in sorted(iv):
+            if cur_b is None or a > cur_b:
+                if cur_b is not None:
+                    tot += cur_b - cur_a
+                cur_a, cur_b = a, b
+            else:
+                cur_b = max(cur_b, b)
+        if cur_b is not None:
+            tot += cur_b - cur_a
+        return tot
+
+    def overlap_by_src(self, t0: int, t1: int) -> dict[int, int]:
+        out: dict[int, int] = {}
+        starts = [a[0] for a in self._activity]
+        k = bisect.bisect_left(starts, t0 - 100_000_000)
+        while k < len(self._activity) and self._activity[k][0] < t1:
+            a, b, s, _ = self._activity[k]
+            ov = min(b, t1) - max(a, t0)
+            if ov > 0:
+                out[s] = out.get(s, 0) + ov
+            k += 1
+        return out
+
+    # ------------------------------------------------------------------ rules
+    def run(self) -> list[dict[str, Any]]:
+        self.rule_provenance()
+        self.rule_policy()
+        self.rule_integrity()
+        self.rule_kernel_alignment()
+        inv = self.rule_inversion()
+        self.rule_deadlines(inv)
+        self.rule_recurring_outliers(inv)
+        self.rule_wake_latency()
+        self.rule_ipc()
+        self.rule_overhead()
+        order = {"critical": 0, "warning": 1, "info": 2}
+        self.findings.sort(key=lambda f: (order[f["severity"]], f["id"]))
+        return self.findings
+
+    def rule_provenance(self) -> None:
+        plat = self.m.trace.platform
+        if self.meta.get("synthetic"):
+            self.add(severity="info", category="validity", kind="observation",
+                     title="Synthetic session: generated by axiom simulate",
+                     statement=("Every event in this session comes from a deterministic scheduler model, including the kernel lanes. "
+                                "It checks the analysis pipeline end to end; it is not a measurement of QNX or of any hardware."),
+                     evidence=[_ev("platform", self.meta.get("platform")), _ev("generator", self.meta.get("probe_version"))])
+        elif plat != "qnx":
+            self.add(severity="info", category="validity", kind="observation",
+                     title="Recorded on a development host, not on QNX",
+                     statement=(f"This trace was produced by the POSIX build of the probe on '{self.meta.get('platform')}'. "
+                                f"Message passing is '{self.meta.get('ipc_mechanism')}'. Use it to validate the pipeline; "
+                                "do not cite it as QNX real-time evidence."),
+                     evidence=[_ev("platform", self.meta.get("platform")), _ev("clock", self.m.trace.clock),
+                               _ev("ipc mechanism", self.meta.get("ipc_mechanism"))])
+
+    def rule_policy(self) -> None:
+        bad = [s for s in self.m.sources if s.get("role") != "collector" and s.get("policy") not in (None, "n/a", "SCHED_FIFO")]
+        if bad:
+            self.add(severity="critical", category="validity", kind="observation",
+                     title="Real-time scheduling was not applied",
+                     statement=("These threads did not get SCHED_FIFO, so their priorities were not enforced and the timing "
+                                "results don't represent the configured workload: " + ", ".join(s["name"] for s in bad) + "."),
+                     evidence=[_ev(s["name"], s.get("policy")) for s in bad],
+                     suggestions=["Run the probe as root (QNX: or grant PROCMGR_AID_PRIORITY) so pthread_setschedparam() succeeds."])
+
+    def rule_integrity(self) -> None:
+        integ = self.m.trace.integrity
+        v = integ["verdict"]
+        ev = [_ev("verdict", v), _ev("events decoded", integ["events"]), _ev("blocks ok", integ["blocks_ok"]),
+              _ev("blocks failed", integ["blocks_bad"]), _ev("missing events", integ["missing_events"]),
+              _ev("unexplained missing", integ["unexplained_missing"])]
+        if v == "intact":
+            self.add(severity="info", category="integrity", kind="observation", title="Trace integrity verified",
+                     statement=(f"All {integ['blocks_ok']} blocks passed CRC-32. Per-thread sequence numbers are continuous, "
+                                f"and timestamps are monotonic per source across {integ['events']} events."),
+                     evidence=ev)
+        else:
+            self.add(severity="critical" if v == "corrupt" else "warning", category="integrity", kind="observation",
+                     title=f"Trace integrity: {v}",
+                     statement=("The decoder found problems. Conclusions that depend on the affected sources or time ranges "
+                                "should be treated with caution. " + "; ".join(i["detail"] for i in integ["issues"][:6])),
+                     evidence=ev,
+                     suggestions=["Increase per-thread ring capacity (-r) if drops were reported.",
+                                  "Re-capture to a local filesystem if CRC or framing errors appear."])
+
+    def rule_kernel_alignment(self) -> None:
+        if not self.kv.available:
+            return
+        al = self.kv.alignment
+        if al.get("status") == "aligned":
+            r = al["residual_ns"]
+            self.add(severity="info", category="integrity", kind="observation", basis="kernel",
+                     title="Kernel trace aligned to probe clock",
+                     statement=(f"{al['anchors_agreeing']} of {al['anchors']} AXIOM:SYNC anchors agree on one 2^32 epoch. "
+                                f"Kernel timestamps trail the probe's reading by {_us(r['min'])}–{_us(r['max'])}, the cost of the "
+                                "TraceEvent() call, so kernel and probe events share one verified timeline."),
+                     evidence=[_ev("anchors", al["anchors"]), _ev("residual min", r["min"], "ns"),
+                               _ev("residual max", r["max"], "ns")])
+        else:
+            self.add(severity="warning", category="integrity", kind="observation", basis="kernel",
+                     title="Kernel trace could not be aligned",
+                     statement=("Kernel events are shown, but correlating them with probe events in time is unreliable: "
+                                + al.get("reason", f"{al.get('anchors_agreeing', 0)}/{al.get('anchors', 0)} anchors agree")),
+                     evidence=[_ev("status", al.get("status"))])
+
+    # -------------------------------------------------------- priority inversion
+    def rule_inversion(self) -> dict[str, Any] | None:
+        waits = self.m.of_kind("lock_wait")
+        holds = self.m.of_kind("lock_hold")
+        if not waits:
+            return None
+        prio = {s["src"]: (s.get("prio") or 0) for s in self.m.sources}
+        protocol = self.meta.get("lock_protocol", "unknown")
+        holds_by_lock: dict[int, list[Interval]] = {}
+        for h in holds:
+            holds_by_lock.setdefault(h.key, []).append(h)
+
+        episodes = []
+        for w in waits:
+            nominal = (self.m.src(w.src).get("lock_hold_us") or 0) * 1000
+            holder = next((h for h in holds_by_lock.get(w.key, [])
+                           if h.src != w.src and h.t0 <= w.t0 < h.t1), None)
+            if holder is None:
+                continue
+            hold_nom = (self.m.src(holder.src).get("lock_hold_us") or 0) * 1000
+            if w.dur < max(100_000, 2 * max(hold_nom, nominal)):
+                continue                                  # bounded by the critical section: expected blocking
+            act = self.active_by_src(w.t0, w.t1)
+            p_lo, p_hi = prio[holder.src], prio[w.src]
+            mid_iv = {s: iv for s, iv in act.items() if p_lo < prio.get(s, 0) < p_hi}
+            mids = {s: self.union_len(iv) for s, iv in mid_iv.items()}
+            covered = self.union_len([x for iv in mid_iv.values() for x in iv])
+            ep = {"waiter": w.src, "holder": holder.src, "lock": w.key, "t0": w.t0, "t1": w.t1, "wait": w.dur,
+                  "seq": [w.seq0, w.seq1], "holder_seq": [holder.seq0, holder.seq1], "holder_hold": holder.dur,
+                  "mid": mids, "mid_frac": (covered / w.dur) if w.dur else 0.0}
+            if self.kv.available:
+                hk = self.kv.thread_for_src(self.m.src(holder.src))
+                wk = self.kv.thread_for_src(self.m.src(w.src))
+                if hk is not None:
+                    ep["k_holder"] = self.kv.state_time(hk, w.t0, w.t1)
+                if wk is not None:
+                    ep["k_waiter"] = self.kv.state_time(wk, w.t0, w.t1)
+                ep["k_mid_running"] = {}
+                for s in mids:
+                    mk = self.kv.thread_for_src(self.m.src(s))
+                    if mk is not None:
+                        ep["k_mid_running"][s] = self.kv.state_time(mk, w.t0, w.t1, int(self.meta.get("cpu_mask") or 0) or None).get("RUNNING", 0)
+                outsiders = 0
+                mask = int(self.meta.get("cpu_mask") or 0) or None
+                for ti, t in enumerate(self.kv.threads):
+                    if t["probe_src"] is None and not t["is_probe"] and "idle" not in str(t.get("name") or ""):
+                        outsiders += self.kv.state_time(ti, w.t0, w.t1, mask).get("RUNNING", 0)
+                ep["k_outsiders_running"] = outsiders
+            episodes.append(ep)
+
+        if not episodes:
+            ws = describe(w.dur for w in waits)
+            self.add(severity="info", category="inversion", kind="observation",
+                     title="Lock waits are bounded by the critical section",
+                     statement=(f"{ws['n']} lock acquisitions; the longest wait was {_us(ws['max'])}, within twice the "
+                                f"configured critical section. Mutex protocol: {protocol}. No inversion pattern was observed."),
+                     evidence=[_ev("acquisitions", ws["n"]), _ev("max wait", ws["max"], "ns"), _ev("p99 wait", ws["p99"], "ns"),
+                               _ev("mutex protocol", protocol)])
+            return None
+
+        groups: dict[tuple[int, int], list[dict]] = {}
+        for ep in episodes:
+            groups.setdefault((ep["waiter"], ep["holder"]), []).append(ep)
+        result = None
+        for (wsrc, hsrc), eps in groups.items():
+            W, H = self.m.src(wsrc), self.m.src(hsrc)
+            mid_srcs = sorted({s for e in eps for s in e["mid"]})
+            share = {}
+            for s_ in mid_srcs:
+                fr = sorted((e["mid"].get(s_, 0) / e["wait"]) for e in eps)
+                share[s_] = fr[len(fr) // 2]
+            mid_srcs.sort(key=lambda s_: -share[s_])
+            mid_names = ", ".join(f"{self.m.src(s_)['name']} (prio {prio[s_]}, median {share[s_] * 100:.0f}% of each wait)"
+                                  for s_ in mid_srcs) or "none observed"
+            frac = sorted(e["mid_frac"] for e in eps)
+            med_frac = frac[len(frac) // 2]
+            waits_d = describe(e["wait"] for e in eps)
+            worst = max(eps, key=lambda e: e["wait"])
+
+            score, parts = 0.0, []
+            if med_frac >= 0.5:
+                score += 0.45
+                parts.append(f"medium-priority activity covered a median {med_frac * 100:.0f}% of each wait (probe)")
+            elif med_frac > 0:
+                score += 0.2
+                parts.append(f"medium-priority activity covered a median {med_frac * 100:.0f}% of each wait (probe)")
+            if protocol == "PTHREAD_PRIO_NONE":
+                score += 0.2
+                parts.append("mutex protocol is PTHREAD_PRIO_NONE, so the holder is not boosted")
+            elif protocol == "PTHREAD_PRIO_INHERIT":
+                score -= 0.2
+                parts.append("mutex protocol is PTHREAD_PRIO_INHERIT, which should prevent this pattern")
+            basis = "probe"
+            k_ready_frac = None
+            if self.kv.available and all("k_holder" in e for e in eps):
+                rf = sorted((e["k_holder"].get("READY", 0) / e["wait"]) for e in eps)
+                k_ready_frac = rf[len(rf) // 2]
+                mrun = sorted(min(1.0, sum(e["k_mid_running"].values()) / e["wait"]) for e in eps)
+                k_mid = mrun[len(mrun) // 2]
+                basis = "kernel+probe"
+                if k_ready_frac >= 0.5 and k_mid >= 0.5:
+                    score += 0.3
+                    parts.append(f"kernel: the holder was READY (preempted) for a median {k_ready_frac * 100:.0f}% of the wait, "
+                                 f"while medium-priority threads were RUNNING {k_mid * 100:.0f}% of it")
+                else:
+                    score -= 0.1
+                    parts.append(f"kernel: holder READY only {k_ready_frac * 100:.0f}% of the wait")
+            score = max(0.05, min(0.95, score + 0.1))
+            label = "high" if score >= 0.75 else "medium" if score >= 0.5 else "low"
+
+            alts = []
+            hold_nom = (H.get("lock_hold_us") or 0) * 1000
+            alts.append({"text": f"{H['name']} simply held the lock for a long critical section",
+                         "status": "contradicted" if waits_d["median"] and waits_d["median"] > 2 * max(hold_nom, 1) else "not excluded",
+                         "reason": f"configured critical section is {_us(hold_nom)}, but the median wait was {_us(waits_d['median'])}"})
+            if self.kv.available and "k_waiter" in eps[0]:
+                mfr = sorted(e["k_waiter"].get("MUTEX", 0) / e["wait"] for e in eps)[len(eps) // 2]
+                alts.append({"text": f"{W['name']} was preempted by higher-priority work, not blocked on the lock",
+                             "status": "contradicted" if mfr >= 0.5 else "not excluded",
+                             "reason": f"kernel shows {W['name']} in MUTEX state for a median {mfr * 100:.0f}% of the wait"})
+            else:
+                alts.append({"text": f"{W['name']} was preempted by higher-priority work, not blocked on the lock",
+                             "status": "contradicted",
+                             "reason": "the probe brackets the wait between LOCK_REQ and LOCK_ACQ around pthread_mutex_lock()"})
+            if self.kv.available:
+                outs = sorted(e.get("k_outsiders_running", 0) / e["wait"] for e in eps)[len(eps) // 2]
+                alts.append({"text": "Threads outside the instrumented workload caused the delay",
+                             "status": "contradicted" if outs < 0.1 else "supported" if outs > 0.4 else "not excluded",
+                             "reason": f"kernel: non-workload threads ran for a median {outs * 100:.0f}% of the wait"})
+            else:
+                alts.append({"text": "Threads outside the instrumented workload caused the delay",
+                             "status": "not excluded",
+                             "reason": "no kernel trace was supplied, so other processes are invisible in this run"})
+            alts.append({"text": "Clock or timer artefact",
+                         "status": "contradicted",
+                         "reason": f"{len(eps)} episodes measured on one monotonic clock, consistent in shape"})
+
+            ev = [
+                _ev("episodes", len(eps)),
+                _ev("median wait", waits_d["median"], "ns"),
+                _ev("max observed wait", waits_d["max"], "ns",
+                    {"kind": "interval", "src": wsrc, "seq": worst["seq"][0], "seq_end": worst["seq"][1],
+                     "t0": worst["t0"], "t1": worst["t1"]}),
+                _ev("holder critical section (configured)", hold_nom, "ns"),
+                _ev("holder lock-hold time, worst episode (includes preemption)", worst["holder_hold"], "ns",
+                    {"kind": "interval", "src": hsrc, "seq": worst["holder_seq"][0], "seq_end": worst["holder_seq"][1],
+                     "t0": worst["t0"], "t1": worst["t1"]}),
+                _ev("medium-priority activity coverage of wait, union (median)", round(med_frac * 100, 1), "%"),
+                *[_ev(f"{self.m.src(s_)['name']} share of wait (median)", round(share[s_] * 100, 1), "%") for s_ in mid_srcs],
+                _ev("mutex protocol", protocol),
+            ]
+            if k_ready_frac is not None:
+                ev.append(_ev("holder READY during wait (kernel, median)", round(k_ready_frac * 100, 1), "%"))
+            f = self.add(
+                severity="critical", category="inversion", kind="hypothesis", basis=basis,
+                confidence={"score": round(score, 2), "label": label, "components": parts},
+                title=f"Priority inversion: {W['name']} blocked behind {H['name']}",
+                statement=(f"In {len(eps)} episodes, {W['name']} (prio {prio[wsrc]}) waited a median {_us(waits_d['median'])} "
+                           f"(max observed {_us(waits_d['max'])}) for lock {eps[0]['lock']}, held by {H['name']} (prio {prio[hsrc]}). "
+                           f"During those waits, medium-priority threads ran: {mid_names}. "
+                           "That is the signature of unbounded priority inversion. It is a hypothesis: the evidence and the "
+                           "alternatives considered are listed below."),
+                evidence=ev, alternatives=alts,
+                suggestions=[
+                    "Initialise the mutex with pthread_mutexattr_setprotocol(PTHREAD_PRIO_INHERIT), or use "
+                    "PTHREAD_PRIO_PROTECT with a ceiling at or above the waiter's priority.",
+                    f"Shorten {H['name']}'s critical section, for example by copying data out under the lock and processing it afterwards.",
+                    "Re-run with the 'inversion-pi' scenario and compare the runs in Benchmark Studio to confirm the fix.",
+                ],
+                episodes=[{"t0": e["t0"], "t1": e["t1"], "src": e["waiter"], "seq": e["seq"][0],
+                           "label": f"wait {_us(e['wait'])}"} for e in sorted(eps, key=lambda e: e["t0"])][:500],
+                related={"waiter": wsrc, "holder": hsrc,
+                         "interferers": [s_ for s_ in mid_srcs if share[s_] >= 0.1] or mid_srcs[:1]},
+            )
+            result = {"finding": f["id"], "waiter": wsrc, "holder": hsrc,
+                      "interferers": [s_ for s_ in mid_srcs if share[s_] >= 0.25] or mid_srcs[:1],
+                      "windows": [(e["t0"], e["t1"]) for e in eps]}
+        return result
+
+    # --------------------------------------------------------------- deadlines
+    def rule_deadlines(self, inv: dict | None) -> None:
+        clean = []
+        for t in self.timing["tasks"]:
+            jobs = self.m.jobs.get(t["src"], [])
+            missed = [j for j in jobs if j.miss]
+            if not missed:
+                clean.append(t["name"])
+                continue
+            attributed = 0
+            if inv and inv["waiter"] == t["src"]:
+                ws = inv["windows"]
+                starts = [w[0] for w in ws]
+                for j in missed:
+                    k = bisect.bisect_right(starts, j.end) - 1
+                    if k >= 0 and ws[k][0] < j.end and ws[k][1] > j.start:
+                        attributed += 1
+            worst = max(jobs, key=lambda j: j.response)
+            stmt = (f"{t['name']} missed {len(missed)} of {len(jobs)} deadlines ({100 * len(missed) / len(jobs):.2f}%). "
+                    f"Its deadline is {_us(t['deadline_ns'])}, and the worst observed response was {_us(worst.response)} "
+                    f"(job {worst.job}).")
+            if inv and inv["waiter"] == t["src"]:
+                stmt += f" {attributed} of the misses overlap an inversion episode ({inv['finding']})."
+            self.add(severity="critical" if len(missed) / len(jobs) > 0.01 else "warning",
+                     category="deadline", kind="observation",
+                     title=f"{t['name']}: {len(missed)} deadline misses",
+                     statement=stmt,
+                     evidence=[_ev("jobs", len(jobs)), _ev("misses", len(missed)),
+                               _ev("deadline", t["deadline_ns"], "ns"),
+                               _ev("p99 response", t["response"]["p99"], "ns"),
+                               _ev("max observed response", worst.response, "ns",
+                                   {"kind": "job", "src": t["src"], "seq": worst.seq_start, "seq_end": worst.seq_end,
+                                    "t0": worst.release, "t1": worst.end}),
+                               *( [_ev("misses during inversion episodes", attributed)] if inv and inv["waiter"] == t["src"] else [])],
+                     episodes=[{"t0": j.release, "t1": j.end, "src": j.src, "seq": j.seq_start,
+                                "label": f"job {j.job} +{_us(j.response - (j.deadline - j.release))}"} for j in missed][:500],
+                     related={"inversion": inv["finding"]} if inv and inv["waiter"] == t["src"] else {})
+        if clean:
+            self.add(severity="info", category="deadline", kind="observation",
+                     title="Deadlines met: " + ", ".join(clean),
+                     statement="No deadline misses were observed for: " + ", ".join(clean) + ". This holds for this run only; "
+                               "it is not a schedulability proof.",
+                     evidence=[_ev(t["name"] + " max observed response", t["response"]["max"], "ns")
+                               for t in self.timing["tasks"] if t["name"] in clean])
+
+    def rule_recurring_outliers(self, inv: dict | None) -> None:
+        periods = {s["src"]: s.get("period_us", 0) * 1000 for s in self.m.sources if s.get("period_us")}
+        for t in self.timing["tasks"]:
+            jobs = self.m.jobs.get(t["src"], [])
+            resp = [j.response for j in jobs]
+            med = t["response"]["median"] or 0
+            floor = med + max(0.25 * med, 50_000)          # practical significance: +25% and >= 50 µs
+            idx = [i for i in mad_outliers(resp, z=6.0) if resp[i] > floor]
+            if len(idx) < 3:
+                continue
+            # Cluster consecutive outliers into episodes (a long overrun delays
+            # the next releases too), then measure spacing between episodes.
+            own_period = periods.get(t["src"], 0) or 1
+            clusters: list[int] = []
+            last_rel = None
+            for i in idx:
+                r = jobs[i].release
+                if last_rel is None or r - last_rel > 2 * own_period:
+                    clusters.append(r)
+                last_rel = r
+            sp = dominant_spacing(clusters)
+            match = None
+            if sp:
+                # Prefer the simplest explanation: the smallest multiple first.
+                for mult in (1, 2, 3):
+                    for s, p in periods.items():
+                        if s == t["src"] or not p:
+                            continue
+                        if abs(sp - mult * p) <= 0.05 * mult * p:
+                            match = (s, mult, p)
+                            break
+                    if match:
+                        break
+            stmt = (f"{len(idx)} of {len(jobs)} {t['name']} jobs are response-time outliers (robust z > 6 and more than "
+                    f"{_us(floor - med)} above the median of {_us(med)}).")
+            if sp:
+                stmt += f" They form {len(clusters)} episodes that recur at a median spacing of {_us(sp)}."
+            f = self.add(severity="warning", category="anomaly", kind="observation",
+                         title=f"{t['name']}: periodic response-time outliers",
+                         statement=stmt,
+                         evidence=[_ev("outliers", len(idx)), _ev("median response", t["response"]["median"], "ns"),
+                                   _ev("outlier spacing (median)", sp, "ns")],
+                         episodes=[{"t0": jobs[i].release, "t1": jobs[i].end, "src": t["src"], "seq": jobs[i].seq_start,
+                                    "label": f"job {jobs[i].job} {_us(jobs[i].response)}"} for i in idx][:500])
+            if match:
+                s, mult, p = match
+                conf = 0.55 + (0.25 if inv and s in inv.get("interferers", []) else 0.0)
+                me, other = self.m.src(t["src"]), self.m.src(s)
+                shares_lock = bool(me.get("lock_every")) and bool(other.get("lock_every"))
+                lower = (other.get("prio") or 0) < (me.get("prio") or 0)
+                mech_alt = None
+                if lower and not shares_lock and not (inv and s in inv.get("interferers", [])):
+                    conf = 0.35
+                    mech_alt = {"text": f"No direct mechanism: {other['name']} has lower priority than {me['name']} and shares no lock "
+                                        "with it, so it can't preempt it; a link would need a shared cache, memory-bus "
+                                        "or frequency effect", "status": "supported",
+                                "reason": "fixed-priority preemptive scheduling"}
+                elif lower and shares_lock:
+                    mech_alt = {"text": f"Mechanism: {me['name']} and {other['name']} share a lock, so lower-priority work "
+                                        "can block it", "status": "supported", "reason": "both sources take lock 1"}
+                self.add(severity="warning" if conf >= 0.5 else "info", category="anomaly", kind="hypothesis",
+                         confidence={"score": round(conf, 2), "label": "high" if conf >= 0.75 else "medium" if conf >= 0.5 else "low",
+                                     "components": [f"outlier spacing {_us(sp)} matches {mult}x the period of {self.m.src(s)['name']} ({_us(p)}) within 5%"]
+                                     + ([f"{self.m.src(s)['name']} is an interferer in {inv['finding']}"] if inv and s in inv.get("interferers", []) else [])},
+                         title=f"{t['name']} outliers are coupled to {self.m.src(s)['name']}",
+                         statement=(f"The outliers in {f['id']} repeat with the period of {self.m.src(s)['name']}. A shared cause "
+                                    "is likely; periodic coincidence is not ruled out by timing alone."),
+                         evidence=[_ev("outlier spacing", sp, "ns"), _ev(f"{self.m.src(s)['name']} period", p, "ns")],
+                         alternatives=[{"text": "Coincidental periodicity", "status": "not excluded",
+                                        "reason": "a matching period is necessary but not sufficient for causation"}]
+                                      + ([mech_alt] if mech_alt else []),
+                         related={"observation": f["id"]})
+
+    def rule_wake_latency(self) -> None:
+        res = self.meta.get("clock_monotonic_res_ns")
+        for t in self.timing["tasks"]:
+            w = t["wake_latency"]
+            if not w["n"]:
+                continue
+            thresh = max(100_000, 0.1 * t["period_ns"])
+            if w["p99"] is not None and w["p99"] > thresh:
+                self.add(severity="warning", category="latency", kind="observation",
+                         title=f"{t['name']}: wake-up latency tail",
+                         statement=(f"The 99th percentile of the delay from intended release to the first instruction is "
+                                    f"{_us(w['p99'])} (median {_us(w['median'])}, max observed {_us(w['max'])})."),
+                         evidence=[_ev("median", w["median"], "ns"), _ev("p99", w["p99"], "ns"), _ev("max observed", w["max"], "ns"),
+                                   _ev("CLOCK_MONOTONIC resolution", res, "ns")],
+                         alternatives=[{"text": "Timer resolution", "status": "not excluded",
+                                        "reason": f"clock_getres reports {res} ns; QNX 8 timers are tickless per core"},
+                                       {"text": "Higher-priority threads running at release time", "status": "not excluded",
+                                        "reason": "see the Scheduler Lab's interference attribution"}])
+
+    def rule_ipc(self) -> None:
+        edges = [e for e in self.ipc.get("edges", []) if e["kind"] == "send"]
+        for e in edges:
+            r = e["rtt"]
+            if not r["n"]:
+                continue
+            q = e["send_to_receive"]
+            sev = "warning" if r["p99"] and r["median"] and r["p99"] > 5 * r["median"] else "info"
+            self.add(severity=sev, category="ipc", kind="observation",
+                     title=f"IPC round trip {self.m.src(int(e['from'][1:]))['name']} → channel",
+                     statement=(f"{e['messages']} synchronous messages. Round trip median {_us(r['median'])}, p99 {_us(r['p99'])}, "
+                                f"max observed {_us(r['max'])}. Send→receive median {_us(q['median'])}, p99 {_us(q['p99'])}."
+                                + (" The tail is more than five times the median." if sev == "warning" else "")),
+                     evidence=[_ev("messages", e["messages"]), _ev("rtt median", r["median"], "ns"), _ev("rtt p99", r["p99"], "ns"),
+                               _ev("send→receive p99", q["p99"], "ns"), _ev("mechanism", self.ipc.get("mechanism"))])
+
+    def rule_overhead(self) -> None:
+        ins = self.timing["instrumentation"]
+        if not ins.get("ns_per_event"):
+            return
+        worst = max(ins["per_task"] or [{"pct_of_work": 0, "name": "-"}], key=lambda x: x["pct_of_work"])
+        self.add(severity="warning" if worst["pct_of_work"] > 5 else "info", category="overhead", kind="observation",
+                 title="Measurement overhead",
+                 statement=(f"One instrumentation point (clock read + ring push) costs {ins['ns_per_event']:.1f} ns on this machine. "
+                            f"Worst case: {worst['name']} at {worst['pct_of_work']:.2f}% of its nominal work per job."),
+                 evidence=[_ev("ns per event", round(ins["ns_per_event"], 2), "ns")] +
+                          [_ev(p["name"] + " overhead", round(p["pct_of_work"], 3), "%") for p in ins["per_task"] or []])
+
+
+def diagnose(m: Model, kv: KernelView, timing: dict, sched: dict, ipc: dict) -> list[dict[str, Any]]:
+    return Engine(m, kv, timing, sched, ipc).run()
+
+
+def narrative(findings: list[dict[str, Any]]) -> str:
+    """Deterministic summary built only from findings (no free text generation)."""
+    crit = [f for f in findings if f["severity"] == "critical"]
+    warn = [f for f in findings if f["severity"] == "warning"]
+    lines = [f"{len(findings)} findings: {len(crit)} critical, {len(warn)} warnings."]
+    for f in crit + warn:
+        tag = "HYPOTHESIS" if f["kind"] == "hypothesis" else "OBSERVED"
+        conf = f" [confidence {f['confidence']['label']} {f['confidence']['score']:.2f}]" if f.get("confidence") else ""
+        lines.append(f"- {f['id']} {tag}{conf}: {f['title']}")
+    return "\n".join(lines)

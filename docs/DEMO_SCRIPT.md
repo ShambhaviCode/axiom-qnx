@@ -1,0 +1,16 @@
+# Demo video script (target 2:45, hard limit 3:00)
+
+Rules: show the project **running on the target device**, and post the video publicly on YouTube. No third-party trademarks or copyrighted music without permission. Record at 1920×1080, with the browser at 100% zoom. Use **your own QNX capture** for the workstation segments. The synthetic samples carry a SYNTHETIC banner and must not stand in for target results.
+
+| Time | Picture | Narration (≈ 150 wpm) |
+|---|---|---|
+| 0:00–0:12 | Landing page, wordmark, "Engineer the instant." | "Real-time bugs live in microseconds you can't see. AXIOM records them on QNX 8 and explains them, with evidence." |
+| 0:12–0:40 | Terminal on the Pi / QEMU (ssh), split in two: left `uname -a` showing QNX, then `./axiom-capture.sh inversion 10`; right `watch -n 0.5 cat /dev/axiom` (or repeat `cat /dev/axiom`) showing sensor misses climbing live | "On the target, AXIOM's probe runs a real-time workload: SCHED_FIFO tasks, native message passing, and a shared mutex. It registers its own resource manager, so any shell can cat /dev/axiom and watch deadline misses happen live. A pulse-driven collector drains lock-free rings, and tracelogger records the instrumented kernel; axiom-kev decodes it with libtraceparser." |
+| 0:40–0:55 | Host terminal: `axiom verify` (INTACT), `axiom analyze … --kernel …` printing findings | "On the host, every block is CRC-checked, every sequence number accounted for, and the kernel trace is aligned to the probe's clock using those anchors, then verified." |
+| 0:55–1:35 | Workstation: drop the session.json → Command Center (misses in red, kernel aligned) → Observatory; press `]` to jump to a miss and zoom; point at sensor waiting, telemetry READY, hog RUNNING | "Here's a deadline miss. Sensor, priority 50, waits on a lock. Telemetry, priority 20, holds it, but the kernel shows it READY, preempted, while the priority-30 hog runs. Unbounded priority inversion, visible to the microsecond." |
+| 1:35–2:05 | Intelligence: AI briefing card ("N numbers traced · 0 untraceable") → F-00x hypothesis; confidence components; alternatives; click an evidence link → timeline | "AXIOM's engine calls this a hypothesis, not a fact, and shows the alternatives it ruled out using kernel states. The AI briefing on top is checked number by number against the evidence. Change one figure and it's rejected, so the AI can never invent a measurement." |
+| 2:05–2:35 | Benchmark Studio: A = inversion, B = inversion-pi; misses N → 0; tail test significant while bulk is not | "The fix: priority inheritance. Same workload, zero misses. Notice that a standard bulk test sees no difference; AXIOM's tail test does, because that's where deadlines are lost." |
+| 2:35–2:50 | Quick montage: Scheduler Lab ladder with inversion band, Timing Lab scatter, Trace Explorer integrity panel | "Scheduler, timing, IPC and trace views, all on one verified timeline." |
+| 2:50–2:58 | Wordmark | "AXIOM. Engineer the instant." |
+
+Capture tips: run `inversion` and `inversion-pi` back to back with identical settings, load both, and set them as A/B before recording. Keep the browser chrome hidden (F11). Mention the category: **Developer Tooling & Host Tools**.

@@ -1,0 +1,12 @@
+target/build/
+frontend/node_modules/
+frontend/dist/
+host/*.egg-info/
+host/build/
+__pycache__/
+.pytest_cache/
+*.session.json
+!frontend/public/samples/*.json
+*.kev
+.DS_Store
+*.tsbuildinfo

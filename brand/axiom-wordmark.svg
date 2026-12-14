@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 247 80" width="494" height="160" role="img" aria-label="AXIOM">
+  <title>AXIOM</title>
+  <g transform="translate(16 16)">
+  <path d="M0 48 L17 0 L34 48" fill="none" stroke="#F2F5FA" stroke-width="7" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  <rect x="11" y="31" width="12" height="5" fill="#00D9FF"/>
+  <path d="M47 0 L79 48 M79 0 L47 48" fill="none" stroke="#F2F5FA" stroke-width="7"/>
+  <rect x="58.5" y="19.5" width="9" height="9" fill="#00D9FF"/>
+  <path d="M95.5 0 L95.5 48" stroke="#F2F5FA" stroke-width="7"/>
+  <circle cx="136" cy="24.0" r="20.5" fill="none" stroke="#F2F5FA" stroke-width="7"/>
+  <path d="M176.5 48 L176.5 2 L194 30 L211.5 2 L211.5 48" fill="none" stroke="#F2F5FA" stroke-width="7" stroke-linejoin="miter" stroke-miterlimit="10"/>
+  </g>
+</svg>

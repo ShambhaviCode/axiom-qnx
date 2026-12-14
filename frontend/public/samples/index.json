@@ -1,0 +1,8 @@
+[
+  {"file": "devhost-inversion.json", "title": "Priority inversion", "subtitle": "Measured · Linux dev host · PTHREAD_PRIO_NONE", "kind": "measured-devhost"},
+  {"file": "devhost-inversion-pi.json", "title": "Inversion + priority inheritance", "subtitle": "Measured · Linux dev host · PTHREAD_PRIO_INHERIT", "kind": "measured-devhost"},
+  {"file": "devhost-baseline.json", "title": "Baseline workload", "subtitle": "Measured · Linux dev host", "kind": "measured-devhost"},
+  {"file": "sim-inversion.json", "title": "Inversion with kernel lanes", "subtitle": "Synthetic · simulated QNX thread states", "kind": "synthetic"},
+  {"file": "sim-inversion-pi.json", "title": "Inheritance with kernel lanes", "subtitle": "Synthetic · simulated QNX thread states", "kind": "synthetic"},
+  {"file": "sim-baseline.json", "title": "Baseline with kernel lanes", "subtitle": "Synthetic · simulated QNX thread states", "kind": "synthetic"}
+]
