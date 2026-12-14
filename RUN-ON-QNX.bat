@@ -12,7 +12,7 @@ echo.
 
 rem ---- 1. QNX SDP environment ---------------------------------------
 set "SDPENV="
-for %%P in ("%QNX_SDP_ENV%" "%USERPROFILE%\qnx800\qnxsdp-env.bat" "C:\qnx800\qnxsdp-env.bat" "%USERPROFILE%\qnx\qnx800\qnxsdp-env.bat" "D:\qnx800\qnxsdp-env.bat") do (
+for %%P in ("%QNX_SDP_ENV%" "%USERPROFILE%\qnx800\qnxsdp-env.bat" "C:\qnx800\qnxsdp-env.bat" "C:\qnx\qnx800\qnxsdp-env.bat" "%USERPROFILE%\qnx\qnx800\qnxsdp-env.bat" "D:\qnx800\qnxsdp-env.bat") do (
   if not defined SDPENV if exist "%%~P" set "SDPENV=%%~P"
 )
 if not defined SDPENV (
