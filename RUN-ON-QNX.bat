@@ -25,11 +25,18 @@ echo [1/5] QNX SDP: %SDPENV%
 call "%SDPENV%" >nul
 where qcc >nul 2>&1 || ( echo qcc is not on PATH after qnxsdp-env.bat. & goto :fail )
 
+set "RES=%~dp0qnx-results"
+if not exist "%RES%" mkdir "%RES%"
+
 rem ---- 2. Target -----------------------------------------------------
 echo.
-echo Target:  1 = Raspberry Pi (aarch64le)    2 = QEMU / VMware (x86_64)
-set "TGT=1"
-set /p "TGT=Choose 1 or 2 [1]: "
+echo Target:  1 = Raspberry Pi (aarch64le)
+echo          2 = a QNX VM / QEMU that is already running (x86_64)
+echo          3 = create and boot a QNX 8.0 VirtualBox VM now with mkqnximage (x86_64)
+set "TGT=3"
+set /p "TGT=Choose 1, 2 or 3 [3]: "
+set "SSHOPT=-o StrictHostKeyChecking=accept-new"
+if "%TGT%"=="3" goto :makevm
 set "ARCH=aarch64le"
 set "HOST=qnxpi.local"
 if "%TGT%"=="2" ( set "ARCH=x86_64" & set "HOST=" )
@@ -37,9 +44,35 @@ set /p "HOST=Target address [%HOST%]: "
 set "TUSER=qnxuser"
 set /p "TUSER=User on target [qnxuser]: "
 set "DEST=%TUSER%@%HOST%"
+goto :build
 
+:makevm
+rem mkqnximage (QNX SDP 8.0): users root/qnxuser, password = user name, sshd allows root.
+rem VirtualBox needs a host-only network with DHCP (VirtualBox > Tools > Network).
+set "ARCH=x86_64"
+where VBoxManage >nul 2>&1 || set "PATH=%PATH%;C:\Program Files\Oracle\VirtualBox"
+where VBoxManage >nul 2>&1 || ( echo VirtualBox is not installed. Install it, then run this again. & goto :fail )
+set "KEY=%USERPROFILE%\.ssh\axiom_qnx"
+if not exist "%USERPROFILE%\.ssh" mkdir "%USERPROFILE%\.ssh"
+if not exist "%KEY%" ssh-keygen -q -t ed25519 -N "" -f "%KEY%"
+set "SSHOPT=%SSHOPT% -i "%KEY%""
+set "VMDIR=%USERPROFILE%\axiom-qnx-vm"
+if not exist "%VMDIR%" mkdir "%VMDIR%"
+pushd "%VMDIR%"
+echo [VM] Building the QNX 8.0 VirtualBox image in %VMDIR% (first time: a few minutes)...
+call mkqnximage --type=vbox --ssh-ident="%KEY%.pub" --build > "%RES%\mkqnximage.log" 2>&1
+if errorlevel 1 call mkqnximage --type=vbox --build >> "%RES%\mkqnximage.log" 2>&1
+echo [VM] Booting...
+call mkqnximage --run=-h >> "%RES%\mkqnximage.log" 2>&1
+set "HOST="
+for /f "delims=" %%i in ('mkqnximage --getip 2^>nul') do set "HOST=%%i"
+popd
+if not defined HOST ( type "%RES%\mkqnximage.log" & echo Could not get the VM address. & set /p "HOST=Type the VM IP shown in VirtualBox: " )
+echo [VM] QNX VM is up at %HOST%  (if asked for a password, it is: root)
+set "DEST=root@%HOST%"
+
+:build
 rem ---- 3. Build --------------------------------------------------------
-set "RES=%~dp0qnx-results"
 set "STAGE=%~dp0target\build\qnx-%ARCH%"
 if not exist "%RES%" mkdir "%RES%"
 if not exist "%STAGE%" mkdir "%STAGE%"
@@ -65,19 +98,19 @@ copy /y "%~dp0target\scripts\qnx-validate.sh" "%STAGE%\" >nul
 
 rem ---- 4. Run on the target -------------------------------------------
 echo.
-echo [3/5] Copying to %DEST%:/tmp/axiom-run  (type the password for %TUSER% when asked)
-ssh %DEST% "rm -rf /tmp/axiom-run; mkdir -p /tmp/axiom-run" || goto :fail
-scp "%STAGE%\axiom-probe" "%STAGE%\axiom-capture.sh" "%STAGE%\qnx-validate.sh" %DEST%:/tmp/axiom-run/ || scp -O "%STAGE%\axiom-probe" "%STAGE%\axiom-capture.sh" "%STAGE%\qnx-validate.sh" %DEST%:/tmp/axiom-run/ || goto :fail
-if exist "%STAGE%\axiom-kev" ( scp "%STAGE%\axiom-kev" %DEST%:/tmp/axiom-run/ || scp -O "%STAGE%\axiom-kev" %DEST%:/tmp/axiom-run/ )
+echo [3/5] Copying to %DEST%:/tmp/axiom-run  (type the target password if asked)
+ssh %SSHOPT% %DEST% "rm -rf /tmp/axiom-run; mkdir -p /tmp/axiom-run" || goto :fail
+scp %SSHOPT% "%STAGE%\axiom-probe" "%STAGE%\axiom-capture.sh" "%STAGE%\qnx-validate.sh" %DEST%:/tmp/axiom-run/ || scp -O %SSHOPT% "%STAGE%\axiom-probe" "%STAGE%\axiom-capture.sh" "%STAGE%\qnx-validate.sh" %DEST%:/tmp/axiom-run/ || goto :fail
+if exist "%STAGE%\axiom-kev" ( scp %SSHOPT% "%STAGE%\axiom-kev" %DEST%:/tmp/axiom-run/ || scp -O %SSHOPT% "%STAGE%\axiom-kev" %DEST%:/tmp/axiom-run/ )
 echo.
 echo [4/5] Running baseline, inversion and inversion-pi on QNX (about 45 s)...
-ssh -t %DEST% "sh /tmp/axiom-run/qnx-validate.sh"
+ssh -t %SSHOPT% %DEST% "sh /tmp/axiom-run/qnx-validate.sh"
 
 rem ---- 5. Bring results back ------------------------------------------
 echo.
 echo [5/5] Copying results back to qnx-results\%ARCH%
 if not exist "%RES%\%ARCH%" mkdir "%RES%\%ARCH%"
-scp -r "%DEST%:/tmp/axiom-run/out/*" "%RES%\%ARCH%\" || scp -O -r "%DEST%:/tmp/axiom-run/out/*" "%RES%\%ARCH%\"
+scp -r %SSHOPT% "%DEST%:/tmp/axiom-run/out/*" "%RES%\%ARCH%\" || scp -O -r %SSHOPT% "%DEST%:/tmp/axiom-run/out/*" "%RES%\%ARCH%\"
 echo.
 dir /b "%RES%\%ARCH%"
 echo.
