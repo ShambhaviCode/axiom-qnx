@@ -61,7 +61,9 @@ set "VMDIR=%USERPROFILE%\axiom-qnx-vm"
 if not exist "%VMDIR%" mkdir "%VMDIR%"
 pushd "%VMDIR%"
 echo [VM] Building the QNX 8.0 VirtualBox image in %VMDIR% (first time: a few minutes)...
-call mkqnximage --type=vbox --ssh-ident="%KEY%.pub" --build > "%RES%\mkqnximage.log" 2>&1
+rem mkqnximage.bat hands its arguments to bash: pass the key path with forward slashes and no quotes
+set "KEYU=%KEY:\=/%"
+call mkqnximage --type=vbox --ssh-ident=%KEYU%.pub --build > "%RES%\mkqnximage.log" 2>&1
 if errorlevel 1 call mkqnximage --type=vbox --build >> "%RES%\mkqnximage.log" 2>&1
 echo [VM] Booting...
 call mkqnximage --run=-h >> "%RES%\mkqnximage.log" 2>&1
