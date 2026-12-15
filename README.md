@@ -2,7 +2,7 @@
 
 <p align="center"><b>Deterministic Systems Engineering Platform for QNX OS 8.0</b><br><i>Engineer the instant.</i></p>
 
-<p align="center"><a href="https://shambhavicode.github.io/axiom-qnx/"><b>▶ Open the live workstation</b></a> · runs in your browser with recorded sessions loaded, no install needed</p>
+<p align="center"><a href="https://youtu.be/KSr785vlepc"><b>▶ Watch the 2-minute demo</b></a> · <a href="https://shambhavicode.github.io/axiom-qnx/"><b>Open the live workstation</b></a> (runs in your browser, no install)</p>
 
 ---
 
