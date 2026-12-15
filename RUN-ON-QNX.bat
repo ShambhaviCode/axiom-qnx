@@ -17,6 +17,7 @@ for %%P in ("%QNX_SDP_ENV%" "%USERPROFILE%\qnx800\qnxsdp-env.bat" "C:\qnx800\qnx
 )
 if not defined SDPENV (
   echo Could not find qnxsdp-env.bat automatically.
+  if defined AXIOM_AUTO goto :fail
   set /p "SDPENV=Full path to qnxsdp-env.bat: "
 )
 set "SDPENV=%SDPENV:"=%"
@@ -34,7 +35,7 @@ echo Target:  1 = Raspberry Pi (aarch64le)
 echo          2 = a QNX VM / QEMU that is already running (x86_64)
 echo          3 = create and boot a QNX 8.0 VirtualBox VM now with mkqnximage (x86_64)
 set "TGT=3"
-set /p "TGT=Choose 1, 2 or 3 [3]: "
+if not defined AXIOM_AUTO set /p "TGT=Choose 1, 2 or 3 [3]: "
 set "SSHOPT=-o StrictHostKeyChecking=accept-new"
 if "%TGT%"=="3" goto :makevm
 set "ARCH=aarch64le"
@@ -116,7 +117,7 @@ dir /b "%RES%\%ARCH%"
 echo.
 echo   Done. Tell Claude "captured" - it will analyse qnx-results and update the repo.
 echo.
-pause
+if not defined AXIOM_AUTO pause
 exit /b 0
 
 :fail
