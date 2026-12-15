@@ -1,183 +1,312 @@
-<p align="center"><img src="brand/axiom-wordmark.svg" alt="AXIOM" height="64"></p>
+<p align="center"><img src="brand/axiom-wordmark.svg" alt="AXIOM logo" height="72"></p>
 
-<p align="center"><b>Deterministic Systems Engineering Platform for QNX OS 8.0</b><br><i>Engineer the instant.</i></p>
+<h1 align="center">AXIOM</h1>
 
-<p align="center"><a href="https://shambhavicode.github.io/axiom-qnx/"><b>▶ Open the live workstation</b></a> · runs in your browser with recorded sessions loaded, no install needed</p>
+<p align="center"><b>Catch real-time bugs on QNX. Engineer the instant.</b></p>
+
+<p align="center">A systems engineering platform for <b>QNX OS 8.0</b> that records what a real-time workload actually did and explains why a deadline slipped, with evidence.</p>
+
+<p align="center">Every number links back to the trace records behind it, and the AI briefing is rejected if it writes a single number the evidence doesn't contain.</p>
+
+<p align="center">
+  <a href="https://github.com/ShambhaviCode/axiom-qnx/actions/workflows/ci.yml"><img src="https://github.com/ShambhaviCode/axiom-qnx/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/QNX-OS%208.0-00D9FF" alt="QNX OS 8.0">
+  <img src="https://img.shields.io/badge/C-gnu11-555" alt="C">
+  <img src="https://img.shields.io/badge/Python-3%20stdlib-3776AB" alt="Python">
+  <img src="https://img.shields.io/badge/TypeScript-React%2018-3178C6" alt="TypeScript">
+  <img src="https://img.shields.io/badge/AI-Claude-D97757" alt="Claude">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT"></a>
+</p>
+
+<p align="center">
+  <a href="https://shambhavicode.github.io/axiom-qnx/"><b>Live demo</b></a> &nbsp;·&nbsp;
+  <a href="#-try-it-in-60-seconds"><b>Try it in 60 seconds</b></a> &nbsp;·&nbsp;
+  <a href="#%EF%B8%8F-run-it-on-qnx-os-80"><b>Run it on QNX</b></a> &nbsp;·&nbsp;
+  <a href="#-how-ai-was-used-honestly"><b>How AI helped</b></a>
+</p>
+
+<p align="center"><img src="assets/readme/hero.png" alt="AXIOM: catch real-time bugs on QNX" width="860"></p>
+
+> [!NOTE]
+> Built for the **QNX Global Hackathon 2026** (category: Developer Tooling & Host Tools). The QNX target code (`platform_qnx.c`, `resmgr_qnx.c`, `axiom-kev`) is written against the documented SDP 8.0 APIs and type-checked against their signatures, but it **has not yet been compiled with `qcc` or run on a QNX target**. Every measured number in this README comes from the POSIX build of the same probe on a Linux dev host, and every session is labelled with where it came from. [`RUN-ON-QNX-VM.bat`](RUN-ON-QNX-VM.bat) does the whole QNX build-and-capture run in one step. Details: [`docs/VALIDATION.md`](docs/VALIDATION.md).
 
 ---
 
-AXIOM records what a real-time workload *actually did* on QNX: every release, lock, message and thread state, on one verified clock. It then explains why deadlines slipped, with every claim linked to the trace records that support it.
+## 😵‍💫 The problem
 
-> **Validation status (Dec 2026).** The QNX target code (`platform_qnx.c`, `resmgr_qnx.c`, `axiom-kev`) is written against the documented SDP 8.0 APIs and type-checked against their signatures, but it has **not yet been compiled with `qcc` or run on QNX hardware**. Every measured number in this repo comes from the POSIX build of the same probe on a Linux dev host, and each sample is labelled with where it came from. Running on QNX is one step: [`RUN-ON-QNX.bat`](RUN-ON-QNX.bat) (Windows + SDP 8.0) or the [Quick start](#3-capture-on-qnx-os-80) builds the probe, captures `baseline` / `inversion` / `inversion-pi` on a Pi or QEMU target, and brings the traces back. Details: [`docs/VALIDATION.md`](docs/VALIDATION.md).
+Real-time bugs rarely crash. A brake controller, an infusion pump or a robot joint loop misses one deadline in twenty, the logs look fine, and the team argues about whether it was the scheduler, a lock, IPC or "noise". The mean latency looks perfect, because real-time systems fail at the **tail**.
 
-It has three parts with hard boundaries:
+The classic case is **unbounded priority inversion**, the bug that reset Mars Pathfinder's computer on Mars in 1997. No single thread misbehaves: a high-priority task waits for a lock, a low-priority task holds it, and a medium-priority task keeps the holder off the CPU.
 
-| Part | Runs on | Does |
-|---|---|---|
-| **AXIOM CAPTURE** (`target/`, C) | QNX OS 8.0 target | Reference RT workload + instrumentation: per-thread lock-free rings, `ClockCycles()` timestamps, native `MsgSend/MsgReceive/MsgReply`, CRC-framed binary trace, `TraceEvent()` clock anchors into the instrumented kernel's trace |
-| **Host engine** (`host/`, Python, stdlib only) | Any host | Decode + verify integrity, merge the `tracelogger` kernel trace, timing statistics, scheduler / IPC analysis, evidence-linked diagnostics, run comparison, reports |
-| **AXIOM Workstation** (`frontend/`, React + TS) | Browser | Eight engineering screens over recorded sessions, which work offline with no target connected |
+QNX makes these bugs observable: the instrumented kernel records every thread state change, and the mutex protocols (`PTHREAD_PRIO_INHERIT`) are the fix. What's missing is the step between a raw trace and a defensible answer. **AXIOM is that step.**
 
-![Execution Observatory stepping through a priority-inversion episode](docs/media/observatory-inversion.png)
-<sub>Execution Observatory stepping through finding F-004. <code>sensor</code> waits for the lock (amber). <code>telemetry</code> holds it (violet) but sits READY while the medium-priority <code>hog</code> runs, and kernel lanes show <code>sensor</code> MUTEX-blocked. <b>This screenshot uses the labelled synthetic fixture.</b> Your QNX capture produces the same view from real kernel data.</sub>
+---
 
-## Why this matters
+## ✨ What AXIOM does
 
-Real-time systems fail at the tail, not the average. A brake controller, an infusion pump or a robot joint loop that misses one deadline in twenty is unsafe, even when its mean latency looks perfect. The failure in AXIOM's demo, unbounded priority inversion, is the textbook case: the bug that famously reset Mars Pathfinder's computer on Mars in 1997, and still hard to see because no single thread misbehaves.
+### 🛰️ Capture on QNX
+`axiom-probe` runs a reproducible `SCHED_FIFO` workload and timestamps every release, lock and message with `ClockCycles()` into per-thread lock-free rings. A pulse-driven collector drains them into a CRC-framed trace, at about 26 ns per instrumentation point.
 
-QNX is the right foundation for finding these bugs because it makes them **observable and fixable**. The instrumented kernel records every thread state change, message-passing priority follows the client, and the mutex protocols (`PTHREAD_PRIO_INHERIT`, `PTHREAD_PRIO_PROTECT`) are the fix. What engineers lack is the step between a raw kernel trace and a defensible answer. AXIOM provides that step:
-- It turns a capture into evidence a reviewer can check: CRC-verified records, a clock alignment that is verified rather than assumed, and every number linked to its source events.
-- It explains, but never overclaims. Hypotheses carry confidence, and the alternatives are ruled in or out explicitly. That is the form safety reviews in the markets QNX serves (automotive, medical, robotics, industrial) ask for when timing evidence is argued.
-- It compares runs the way timing regressions actually show up, in the tail. That makes "did this change fix the deadline problem?" a one-command question.
+### 🧵 Kernel truth, on the same clock
+`tracelogger` records the instrumented kernel, `TraceEvent()` anchors tie kernel time to probe time, and `axiom-kev` decodes the `.kev` file with `libtraceparser`. Alignment is verified with reported residuals, never assumed.
 
-## What is real, and what is not
+### 📟 A live view from any QNX shell
+The probe registers its own resource manager: `cat /dev/axiom` shows per-thread jobs, misses, last/max response and ring fill while it runs. `echo stop > /dev/axiom` ends a capture cleanly.
 
-AXIOM labels the provenance of every session on every screen. Nothing is shown without it.
+### 🔬 Diagnostics that show their work
+Every finding is either an **observation** or a **hypothesis**, with a confidence score, its components, the alternative explanations it ruled in or out, and links to the exact trace records.
 
-| Session kind | Meaning |
-|---|---|
-| `measured-qnx` | Captured on QNX OS 8.0 by `axiom-probe` + `tracelogger`. **The only kind that is QNX evidence.** |
-| `measured-devhost` | The POSIX build of the same probe on Linux/macOS: real measurements, but emulated message passing and no kernel trace. Use it to validate the pipeline. |
-| `synthetic` | Generated by `axiom simulate` (a documented fixed-priority scheduler model). It exercises kernel ingestion end to end; it is not a measurement. |
+### 📊 Benchmarks that look at the tail
+A/B comparison with a bulk Mann–Whitney test **and** a tail test on the share of jobs above the pooled p95, because a fix can leave the median unchanged while removing every miss.
 
-The bundled samples in `frontend/public/samples/` are `measured-devhost` and `synthetic`. **The QNX build in this repository has not been compiled or run by its author's tooling. That step needs the SDP 8.0 licence and is part of the [submission checklist](docs/SUBMISSION.md).**
+### 🤖 An AI briefing that can't bluff
+A model may write a short summary on top of the findings, but AXIOM checks every number it writes against the evidence. Change one figure and the briefing is rejected.
 
-## Results so far (development host, real measurements)
+---
 
-Same probe and workload, 6 s per run, all threads `SCHED_FIFO` on one CPU (Linux 2-core dev host):
+## 🖼️ Product showcase
 
-| Scenario | sensor deadline misses | sensor p99 response | max observed |
+All screenshots are from the [live workstation](https://shambhavicode.github.io/axiom-qnx/) on the bundled dev-host recordings (labelled `MEASURED · DEV HOST` in the app).
+
+<table>
+<tr>
+<td width="50%"><img src="assets/readme/intelligence.png" alt="Engineering Intelligence: AI briefing with 16 numbers traced and 0 untraceable, plus the priority-inversion hypothesis"><br><sub><b>Engineering Intelligence.</b> The AI briefing: 16 numbers traced, 0 untraceable. Below it, hypothesis F-003 (priority inversion) at confidence 0.75, with its evidence.</sub></td>
+<td width="50%"><img src="assets/readme/benchmark.png" alt="Benchmark Studio comparing inversion and inversion-pi: sensor misses 153 to 0"><br><sub><b>Benchmark Studio.</b> Priority inheritance takes sensor misses from <b>153 → 0</b>. The bulk test says "same" (p = 0.48); the tail test sees 9.9% → 0.1%.</sub></td>
+</tr>
+<tr>
+<td><img src="assets/readme/observatory.png" alt="Execution Observatory timeline with every thread and red deadline-miss ticks"><br><sub><b>Execution Observatory.</b> Every thread on one canvas timeline. Each red tick is a missed deadline. Zoom, pan, measure, and jump from miss to miss.</sub></td>
+<td><img src="assets/readme/scheduler-lab.png" alt="Scheduler Lab: priority ladder and inversion investigation"><br><sub><b>Scheduler Lab.</b> Sensor (prio 50) waits on telemetry (prio 20) while the hog (prio 30) runs, across 150 episodes with a median wait of 2.38 ms.</sub></td>
+</tr>
+<tr>
+<td><img src="assets/readme/command-center.png" alt="Command Center overview of the inversion session"><br><sub><b>Command Center.</b> Capture, integrity, deadline monitor, threads and top findings at a glance.</sub></td>
+<td><img src="assets/readme/timing-lab.png" alt="Timing Laboratory histograms and percentiles"><br><sub><b>Timing Laboratory.</b> Histograms, CDFs, response time over the run, and type-7 percentiles with CSV export.</sub></td>
+</tr>
+<tr>
+<td><img src="assets/readme/ipc.png" alt="IPC Explorer message flow"><br><sub><b>IPC Explorer.</b> The message-passing graph and the round-trip and service time of each message.</sub></td>
+<td><img src="assets/readme/trace.png" alt="Trace Explorer with integrity verification"><br><sub><b>Trace Explorer.</b> Every event with its sequence number, plus integrity verification (19,542 events, intact).</sub></td>
+</tr>
+</table>
+
+---
+
+## ⚡ Try it in 60 seconds
+
+1. Open **[shambhavicode.github.io/axiom-qnx](https://shambhavicode.github.io/axiom-qnx/)**. No sign-up, no install.
+2. Pick **Priority inversion** under *Open a sample session*.
+3. Press **`2`** for the Observatory, then **`]`** to jump to a deadline miss.
+4. Press **`8`** for Intelligence to read the diagnosis and the checked AI briefing.
+5. Use **Open bundle…** to add *inversion-pi*, then **`7`** Benchmark Studio → set A = inversion, B = inversion-pi.
+
+Keyboard: `Ctrl/⌘ K` command palette, `1–8` screens, `?` shortcuts. In the timeline: wheel to zoom, drag to pan, shift-drag to measure, `[` `]` to jump between misses.
+
+---
+
+## 🛰️ Run it on QNX OS 8.0
+
+**One click (Windows + QNX SDP 8.0 + VirtualBox):** double-click [`RUN-ON-QNX-VM.bat`](RUN-ON-QNX-VM.bat). It finds your SDP, builds `axiom-probe` and `axiom-kev` with `qcc`, creates and boots a QNX 8.0 VM with `mkqnximage`, captures `baseline`, `inversion` and `inversion-pi`, and copies everything back to `qnx-results\` with a full `run.log`. [`RUN-ON-QNX.bat`](RUN-ON-QNX.bat) does the same against a Raspberry Pi or a VM you already have running.
+
+**By hand:**
+```bash
+# host, after sourcing qnxsdp-env.sh / qnxsdp-env.bat
+make -C target qnx qnx-kev ARCH=aarch64le      # Raspberry Pi   (ARCH=x86_64 for QEMU / VMware / VirtualBox)
+scp target/build/qnx-aarch64le/axiom-{probe,kev} target/scripts/axiom-capture.sh root@<target>:/tmp/
+```
+```sh
+# target, as root
+cd /tmp && ./axiom-capture.sh inversion 10 /tmp/axiom      # tracelogger + probe + axiom-kev
+./axiom-capture.sh inversion-pi 10 /tmp/axiom
+cat /dev/axiom           # from a second shell while it runs
+echo stop > /dev/axiom   # end early, trace stays intact
+```
+```bash
+# host
+axiom verify inversion.axt
+axiom analyze inversion.axt --kernel inversion.kev.txt -o inversion.session.json --report inversion.md
+```
+Then drop the `.session.json` onto the workstation.
+
+---
+
+## 📈 Results so far
+
+Same probe and workload, 6 s per run, all threads `SCHED_FIFO` on one CPU. **Linux 2-core dev host, POSIX build** (emulated message passing, no kernel trace):
+
+| Scenario | Sensor deadline misses | Sensor p99 response | Max observed |
 |---|---|---|---|
 | baseline | 4 / 3001 | 279 µs | 2.20 ms |
 | inversion (`PTHREAD_PRIO_NONE` + medium-priority hog) | **153 / 3001** | **2.57 ms** | 3.16 ms |
 | inversion-pi (`PTHREAD_PRIO_INHERIT`) | **0 / 3001** | 418 µs | 906 µs |
 
-The engine identifies the inversion without being told about it:
-- **Finding.** A hypothesis with confidence 0.75 (probe tier).
-- **Episodes.** 150 inversion episodes; `hog` covers a median 91% of each wait.
-- **Alternatives.** Three of four alternative explanations are contradicted by the data.
-- **Misses.** 150 of the 153 misses fall inside an episode.
+AXIOM finds the inversion without being told about it:
+- **Episodes:** 150, with a median wait of 2.38 ms.
+- **Interference:** the hog covers a median 91% of each wait.
+- **Periodicity:** the episodes recur every 40 ms, the hog's period.
+- **Coverage:** 150 of the 153 misses fall inside an episode.
+- **Alternatives:** 3 of 4 alternative explanations are contradicted by the data.
 
-With kernel lanes (synthetic fixture), confidence rises to 0.95 and all four alternatives are contradicted by kernel thread states. A bulk-only statistical test would miss this regression (Mann–Whitney p = 0.48); AXIOM's tail test flags it (0.1% → 9.9% of jobs above the pooled p95, p = 3.6e-68). See [docs/VALIDATION.md](docs/VALIDATION.md).
+---
 
-## Quick start
+## 🧭 Architecture
 
-### 1. Look at the workstation (no target needed)
-```bash
-cd frontend && npm install && npm run dev        # http://localhost:5173, then pick a sample
+```
+ QNX OS 8.0 target                                         Host
+ ─────────────────                                         ────
+ SCHED_FIFO tasks · MsgSend server · mutex · hog
+   │ per-thread lock-free rings (ClockCycles)
+   ▼
+ pulse-driven collector ──CRC-32 blocks──▶ run.axt ──────▶ AXT decoder (integrity) ─┐
+   │ /dev/axiom resource manager (live status, stop)                                 ├─▶ timing · scheduler · IPC
+   │ TraceEvent SYNC anchors                                                         │       │
+   ▼                                                                                 │       ▼
+ instrumented procnto ─▶ tracelogger ─▶ run.kev ─▶ axiom-kev ─▶ run.kev.txt ─▶ kernel parser ┘   diagnostics
+                                                  (libtraceparser)            (unwrap + align)  (observation / hypothesis)
+                                                                                                      │
+                                                                         session.json · report.md ◀───┘
+                                                                                  │
+                                                                                  ▼
+                                                                         AXIOM Workstation (browser)
 ```
 
-### 2. Run the host engine on the bundled traces
-```bash
-cd host && python3 -m pip install -e .[test]       # stdlib only; pytest for tests
-axiom verify ../samples/raw/devhost-inversion.axt
-axiom analyze ../samples/raw/devhost-inversion.axt -o inv.session.json --report inv.md
-axiom analyze ../samples/raw/sim-inversion.axt --kernel ../samples/raw/sim-inversion.kev.txt -o sim.session.json
-axiom compare pi.session.json inv.session.json
-python3 -m pytest                                  # 29 tests
-```
+| Module | Role |
+|---|---|
+| `target/` | C (gnu11). `axiom-probe`: workload, rings, writer, QNX + POSIX platform layers, `/dev/axiom` resource manager. `axiom-kev`: `libtraceparser` reader. Capture and validation scripts. |
+| `host/` | Python 3, stdlib only. `axt`, `ktrace`, `model`, `stats`, `timing`, `scheduler`, `ipc`, `intelligence`, `session`, `compare`, `report`, `narrate`, `simulate`, plus the `axiom` CLI. |
+| `frontend/` | React 18 + TypeScript + Vite workstation: hand-written canvas timeline, SVG charts, eight screens, deployed to GitHub Pages. |
+| `samples/` | Raw `.axt` / `.kev.txt` fixtures (measured dev host + synthetic) and accepted AI briefings. |
 
-### 3. Capture on QNX OS 8.0
-The target side builds into two programs: `axiom-probe` (workload, instrumentation, `/dev/axiom`) and `axiom-kev` (kernel-trace reader).
-Build (host, after sourcing the SDP environment: `qnxsdp-env.sh`, or `qnxsdp-env.bat` on Windows):
-```bash
-make -C target qnx ARCH=aarch64le     # Raspberry Pi
-make -C target qnx ARCH=x86_64        # QEMU / VMware x86_64 image
-make -C target qnx-kev ARCH=aarch64le # axiom-kev (links libtraceparser)
-make -C target qnx RESMGR=0           # only if the resource manager gives you trouble
-# without make:  qcc -Vgcc_ntoaarch64le -std=gnu11 -O2 -Itarget/include -o axiom-probe \
-#                target/src/{axiom_probe,ring,writer,platform_qnx}.c
-```
-Copy `axiom-probe`, `axiom-kev` and `target/scripts/axiom-capture.sh` to the same directory on the target, then as root:
-```sh
-./axiom-capture.sh inversion 10 /tmp/axiom      # tracelogger + probe + axiom-kev
-./axiom-capture.sh inversion-pi 10 /tmp/axiom
-```
-While a capture runs, from a second shell on the target:
-```sh
-cat /dev/axiom            # live jobs, misses, last/max response, ring fill, drops per thread
-echo stop > /dev/axiom    # end the capture early and cleanly (the trace stays intact)
-```
-Back on the host:
-```bash
-axiom analyze inversion.axt --kernel inversion.kev.txt -o inversion.session.json --report inversion.md
-```
-Then drop the `.session.json` onto the workstation.
+More: [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [TRACE_FORMAT.md](docs/TRACE_FORMAT.md) · [TIMING.md](docs/TIMING.md) · [QNX_RESEARCH.md](docs/QNX_RESEARCH.md)
 
-## Evidence of QNX use
+---
+
+## 🔍 What's real, and what isn't
+
+| Question | Answer |
+|---|---|
+| Has this run on QNX? | **Not yet.** The QNX layer is written against the SDP 8.0 documentation and type-checked against its signatures. The `qcc` build and target capture are one script away (`RUN-ON-QNX-VM.bat`), and the results will go into [`docs/VALIDATION.md`](docs/VALIDATION.md). |
+| Where do the numbers come from? | The POSIX build of the same probe on a Linux dev host: real threads, real `SCHED_FIFO`, real timing, but emulated message passing and no kernel trace. |
+| How do I tell sessions apart? | Every session carries a kind on every screen: `measured-qnx` (the only QNX evidence), `measured-devhost`, or `synthetic` (from `axiom simulate`, a fixed-priority scheduler model, never a measurement). |
+| Can a trace be silently wrong? | No. Blocks are CRC-32 framed, sequence numbers are per source, drops are counted, and every trace is graded *intact*, *degraded* or *corrupt*. |
+| Can the AI make up a number? | No. Every number in a briefing must match finding evidence, and every cited finding id must exist. One untraceable number rejects the whole briefing. |
+| Is `max observed` a WCET? | No. One run's maximum isn't a worst-case bound, and deadline compliance in one run isn't a schedulability proof. |
+
+---
+
+## 🧩 Evidence of QNX use
 
 | Where | What |
 |---|---|
-| `target/src/platform_qnx.c` | `ClockCycles()` + `SYSPAGE_ENTRY(qtime)->cycles_per_sec` timestamps; `ChannelCreate / ConnectAttach(_NTO_SIDE_CHANNEL) / MsgSend / MsgReceive / MsgReply`; `ThreadCtl(_NTO_TCTL_RUNMASK)`; `TraceEvent(_NTO_TRACE_QUERYSUPPORT)` and `TraceEvent(_NTO_TRACE_INSERTUSRSTREVENT)` clock anchors |
-| `target/src/axiom_probe.c` | `SCHED_FIFO` threads, `pthread_mutexattr_setprotocol(PTHREAD_PRIO_NONE / PTHREAD_PRIO_INHERIT)`, a message-passing server, calibrated CPU work |
-| `target/src/resmgr_qnx.c` | **`/dev/axiom` resource manager**: `dispatch_create_channel`, `resmgr_attach`, `iofunc_func_init` / `iofunc_attr_init`, custom `io_read` (live status rendered per read) and `io_write` (`echo stop > /dev/axiom`) handlers, `dispatch_block` / `dispatch_handler` loop |
-| `target/src/platform_qnx.c` (collector) | **Pulse-driven collection**: `timer_create(CLOCK_MONOTONIC)` + `SIGEV_PULSE_INIT` tick, `MsgSendPulse` high-water wake from producers, `MsgReceivePulse` |
-| `target/tools/axiom_kev.c` | **`axiom-kev`**: reads `.kev` with `libtraceparser` (`traceparser_init`, `traceparser_cs`, `traceparser_cs_range`, `traceparser`, `_NTO_TRACE_GETCPU`), so no text tool is needed on the target |
-| `target/scripts/axiom-capture.sh` | `tracelogger -w -n 0 -s N -k 64 -b 256` on the instrumented `procnto`, then `axiom-kev` (or `traceprinter`) |
-| `host/axiom/ktrace.py` | Parses `traceprinter` output, recovers 64-bit time from the 32-bit kernel timestamps, verifies alignment with the anchors |
-| `host/axiom/scheduler.py` | Thread-state residency, READY→RUNNING latency and preemptions from `_NTO_TRACE_THREAD` events |
+| `target/src/platform_qnx.c` | `ClockCycles()` + `SYSPAGE_ENTRY(qtime)->cycles_per_sec`; `ChannelCreate`, `ConnectAttach(_NTO_SIDE_CHANNEL)`, `MsgSend` / `MsgReceive` / `MsgReply`; `ThreadCtl(_NTO_TCTL_RUNMASK)`; `TraceEvent(_NTO_TRACE_INSERTUSRSTREVENT)` clock anchors |
+| `target/src/platform_qnx.c` (collector) | `timer_create` + `SIGEV_PULSE_INIT` tick pulses, `MsgSendPulse` high-water wakes, `MsgReceivePulse` |
+| `target/src/resmgr_qnx.c` | **`/dev/axiom` resource manager**: `dispatch_create_channel`, `resmgr_attach`, `iofunc_*`, custom `io_read` / `io_write`, `dispatch_block` / `dispatch_handler` |
+| `target/src/axiom_probe.c` | `SCHED_FIFO` threads, `pthread_mutexattr_setprotocol(PTHREAD_PRIO_NONE / PTHREAD_PRIO_INHERIT)` |
+| `target/tools/axiom_kev.c` | `libtraceparser`: `traceparser_init`, `traceparser_cs`, `traceparser_cs_range`, `_NTO_TRACE_GETCPU` |
+| `target/scripts/axiom-capture.sh` | `tracelogger -w -n 0 -s N -k 64 -b 256` on the instrumented `procnto` |
+| `host/axiom/ktrace.py` · `scheduler.py` | 32-bit kernel time unwrap and anchor alignment; thread-state residency, READY→RUNNING latency, preemptions |
 
-Every API choice, with its QNX 8.0 documentation link and limitations, is in [docs/QNX_RESEARCH.md](docs/QNX_RESEARCH.md).
+Every API choice, with its QNX 8.0 documentation link, is listed in [docs/QNX_RESEARCH.md](docs/QNX_RESEARCH.md).
 
-## Architecture
+---
 
-```mermaid
-flowchart LR
-  subgraph T[QNX OS 8.0 target]
-    W[periodic SCHED_FIFO tasks<br/>MsgSend server · mutex · hog] -->|per-thread SPSC rings| C[collector<br/>lowest priority]
-    C -->|CRC-32 blocks| AXT[(run.axt)]
-    W -.->|TraceEvent SYNC anchors| K[instrumented procnto]
-    K --> TL[tracelogger] --> KEV[(run.kev)] --> TP[traceprinter] --> TXT[(run.kev.txt)]
-  end
-  subgraph H[Host engine]
-    AXT --> D[AXT decoder<br/>integrity] --> M[execution model]
-    TXT --> KP[kernel parser<br/>unwrap + align] --> KV[kernel view]
-    M & KV --> A[timing · scheduler · IPC] --> I[diagnostics<br/>observation / hypothesis]
-    I --> S[(session.json)] & R[(report.md)]
-  end
-  S --> UI[AXIOM Workstation]
-```
-Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · trace format: [docs/TRACE_FORMAT.md](docs/TRACE_FORMAT.md) · clocks and statistics: [docs/TIMING.md](docs/TIMING.md).
+## 🤖 How AI was used, honestly
 
-## The workstation
+- **Building it:** Claude (Anthropic) pair-built the platform with me: design, the C probe, the Python engine, the React workstation and the docs.
+- **The demo video:** the voice-over is synthetic (Piper TTS).
+- **In the product:** the diagnostic engine is deterministic. A model may write a short briefing on top of it, and the guard accepts it only if every number traces to evidence (unit conversion and written precision allowed). Change 2.38 ms to 2.83 ms and it's rejected, which the tests demonstrate.
 
-| Screen | Purpose |
-|---|---|
-| 01 Command Center | Capture, integrity, deadline monitor, threads, target facts, top findings |
-| 02 Execution Observatory | Canvas timeline: probe lanes + kernel state lanes, zoom/pan/measure, inspector, finding step-through |
-| 03 Scheduler Lab | Priority ladder with inversion band, response-time attribution, lock behaviour, kernel residency |
-| 04 IPC Explorer | Channel graph, round-trip / service distributions, per-message flow |
-| 05 Timing Laboratory | Histogram, CDF, value-over-time, percentile tables, CSV export, session overlay |
-| 06 Trace Explorer | Virtualized record table, search / filter / sort, integrity verification, export |
-| 07 Benchmark Studio | Workload → exact commands, overhead analysis, A/B comparison with bulk + tail tests |
-| 08 Engineering Intelligence | Findings with evidence links, confidence components, alternatives, episodes, plus an optional AI briefing checked number by number |
-
-Keyboard: `Ctrl/⌘ K` command palette, `1–8` screens, `?` shortcuts. In the timeline: wheel to zoom, drag to pan, shift-drag to measure, `[` `]` to jump between misses, `,` `.` to step through episodes.
-
-## Repository layout
-```
-target/     C: probe, ring, writer, QNX + POSIX platform layers, tests, capture script
-host/       Python: axt, ktrace, model, stats, timing, scheduler, ipc, intelligence, session, compare, report, simulate, cli
-frontend/   React/TS workstation (design-system/, components/, pages/, visualizations/, services/, hooks/, types/)
-brand/      AXIOM wordmark and icon (primary, dark, light, mono) — generated by tools/brand.py
-samples/    raw .axt / .kev.txt fixtures (measured dev host + synthetic)
-docs/       architecture, trace format, QNX research, timing, validation, demo script, submission checklist
-```
-
-## AI, kept honest
-The diagnostic engine is deterministic. A language model may write a short briefing on top of it, but **AXIOM verifies every number the model writes against the findings' evidence** (allowing unit conversion and the precision written), and every cited finding id must exist. One untraceable number and the briefing is rejected and never shown. Changing a single figure (2.38 ms → 2.83 ms) is enough to get a briefing rejected, as the tests demonstrate.
 ```bash
-axiom analyze run.axt --kernel run.kev.txt -o run.session.json --narrate     # calls the API if ANTHROPIC_API_KEY is set
-axiom narrate run.session.json --text-file briefing.txt --author "…" --embed  # verify a briefing from any model or person
+axiom analyze run.axt --kernel run.kev.txt -o run.session.json --narrate      # uses the API if ANTHROPIC_API_KEY is set
+axiom narrate run.session.json --text-file briefing.txt --author "…" --embed   # verify a briefing from any model or person
 ```
-The bundled samples carry briefings written by Claude during development and accepted by the guard (texts in `samples/briefings/`). The guard checks numbers and ids, not reasoning, so the findings remain the authority.
 
-## Known limitations
-- The QNX path is written against the QNX 8.0 documentation but has not been compiled in this repository's CI (no SDP licence there). Build it with your SDP and record the result in `docs/VALIDATION.md`.
+---
+
+## 🛠️ Run locally
+
+Requirements: a C compiler and `make`, Python ≥ 3.10, Node 20. QNX SDP 8.0 is only needed for the target build.
+
+```bash
+cd frontend && npm install && npm run dev            # workstation at http://localhost:5173
+cd host && python3 -m pip install -e .[test]          # host engine (stdlib only; pytest for tests)
+axiom analyze ../samples/raw/devhost-inversion.axt -o inv.session.json --report inv.md
+```
+
+| Command | What it does |
+|---|---|
+| `make -C target posix test` | POSIX build of the probe (`-Wall -Wextra`, no warnings) and the C core tests |
+| `make -C target qnx qnx-kev ARCH=…` | QNX 8.0 build of `axiom-probe` and `axiom-kev` with `qcc` |
+| `cd host && python3 -m pytest` | Host engine tests |
+| `axiom verify / analyze / compare / report / simulate / narrate` | The host CLI |
+| `cd frontend && npm run build` | Strict TypeScript + Vite production build |
+
+---
+
+## 📁 Project structure
+
+```
+axiom-qnx/
+├── target/                C probe for QNX OS 8.0 (+ POSIX dev build)
+│   ├── src/               axiom_probe, ring, writer, platform_qnx, platform_posix, resmgr_qnx
+│   ├── tools/             axiom_kev (libtraceparser reader)
+│   ├── scripts/           axiom-capture.sh, qnx-validate.sh
+│   └── tests/             C core tests
+├── host/                  Python engine + `axiom` CLI (tests/)
+├── frontend/              React/TS workstation (pages/, visualizations/, components/, services/)
+├── samples/               raw traces and accepted AI briefings
+├── brand/                 wordmark, icon, thumbnail
+├── docs/                  architecture, trace format, QNX research, timing, validation, demo script
+├── assets/readme/         images used in this README
+├── .github/workflows/     CI and GitHub Pages deploy
+├── RUN-ON-QNX-VM.bat      one-click QNX VM build + capture
+└── RUN-ON-QNX.bat         build + capture on a Pi or running VM
+```
+
+---
+
+## ✅ Quality and testing
+
+| Suite | Tests |
+|---|---|
+| C core (layouts, CRC-32, ring ordering and overflow, 2,000,000-event concurrent SPSC stress, writer round-trip) | 5 suites |
+| AXT decoder and integrity (`test_axt.py`) | 8 |
+| Kernel trace parsing and alignment (`test_ktrace.py`) | 6 |
+| Statistics, including the tail test (`test_stats.py`) | 6 |
+| End to end: simulator oracle, real probe run, compare, AI number guard (`test_pipeline.py`) | 9 |
+| Frontend strict type check + production build | ✓ |
+
+29 host tests plus the C suites. CI runs all of them on every push, and GitHub Pages redeploys the workstation.
+
+<details>
+<summary><b>Known limitations</b></summary>
+
+- The QNX path has not been compiled in CI, because there's no SDP licence there. Build it with your SDP and record the result in `docs/VALIDATION.md`.
 - Live status is on the target (`cat /dev/axiom`). The workstation analyses recorded sessions and says so ("Recorded · offline").
 - Probe-tier attribution of preemption is an upper bound. Exact preemption needs the kernel trace.
-- `max observed` is never a WCET bound. Deadline compliance in one run is not a schedulability proof.
-- `axiom-kev` emits thread states and user string events only. Thread names and COMM counts still come from `traceprinter` when it is used.
+- `axiom-kev` emits thread states and user string events only. Thread names come from `traceprinter` when it's used.
+- The dev host is a shared 2-vCPU VM, so run-to-run noise is real (see `docs/VALIDATION.md`).
 
-## License
-MIT. See [LICENSE](LICENSE). Fonts (Syne, Space Grotesk, IBM Plex Mono, Instrument Serif) are SIL Open Font License, bundled via Fontsource.
+</details>
+
+---
+
+## 🗺️ Roadmap
+
+- [ ] Publish `measured-qnx` sessions from a Raspberry Pi and a QNX 8.0 VM
+- [ ] Live streaming from `/dev/axiom` into the workstation
+- [ ] More scenarios: IPC priority inversion, interrupt latency, CPU-affinity mistakes
+- [ ] `PTHREAD_PRIO_PROTECT` (priority ceiling) comparison
+- [ ] Shareable HTML reports for safety reviews
+
+---
+
+## 🤝 Contributing
+
+Issues and ideas are welcome. For code changes, branch from `main`. Before opening a PR:
+- `make -C target posix test`, `python3 -m pytest` and `npm run build` must all pass.
+- Keep diagnostics deterministic: no statistic computed by a language model.
+- Label every new sample with its provenance (`measured-qnx`, `measured-devhost` or `synthetic`).
+
+---
+
+<p align="center"><img src="brand/axiom-icon.svg" alt="" height="40"><br><b>AXIOM</b> · Engineer the instant.</p>
+
+<p align="center"><sub>MIT licensed. Fonts (Syne, Space Grotesk, IBM Plex Mono, Instrument Serif) are SIL Open Font License, bundled via Fontsource. QNX is a trademark of BlackBerry Limited; this project is not endorsed by BlackBerry.</sub></p>
