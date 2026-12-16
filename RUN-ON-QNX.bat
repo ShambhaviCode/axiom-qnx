@@ -58,22 +58,31 @@ if not exist "%USERPROFILE%\.ssh" mkdir "%USERPROFILE%\.ssh"
 if not exist "%KEY%" ssh-keygen -q -t ed25519 -N "" -f "%KEY%"
 set "SSHOPT=%SSHOPT% -i "%KEY%""
 set "VMDIR=%USERPROFILE%\axiom-qnx-vm"
+set "KEYU=%KEY:\=/%"
 if not exist "%VMDIR%" mkdir "%VMDIR%"
 pushd "%VMDIR%"
-echo.
-echo [VM] Building the QNX 8.0 VirtualBox image in %VMDIR%
-echo [VM] This takes 5-15 minutes the first time. Progress shows below. DO NOT close this window.
-echo.
-rem mkqnximage.bat hands its arguments to bash: pass the key path with forward slashes and no quotes
-set "KEYU=%KEY:\=/%"
-call mkqnximage --type=vbox --ssh-ident=%KEYU%.pub --build
-if errorlevel 1 call mkqnximage --type=vbox --build
-echo [VM] Booting...
+if exist "%VMDIR%\output\disk-vbox.vmdk" (
+  echo [VM] QNX 8.0 VM image already built in %VMDIR% - reusing it.
+) else (
+  echo.
+  echo [VM] Building the QNX 8.0 VirtualBox image in %VMDIR%
+  echo [VM] This takes 5-15 minutes the first time. Progress shows below. DO NOT close this window.
+  echo.
+  rem mkqnximage.bat hands its arguments to bash: pass the key path with forward slashes and no quotes
+  call mkqnximage --type=vbox --ssh-ident=!KEYU!.pub --build
+  if errorlevel 1 call mkqnximage --type=vbox --build
+)
+echo [VM] Booting (fine if it is already running)...
 call mkqnximage --run=-h
-set "HOST="
-for /f "delims=" %%i in ('mkqnximage --getip 2^>nul') do set "HOST=%%i"
 popd
-if not defined HOST ( echo Could not get the VM address. & set /p "HOST=Type the VM IP shown in VirtualBox: " )
+rem Find the VM: ping the host-only subnet so Windows learns its MAC, then look the MAC up in the ARP table.
+set "MAC="
+for /f "tokens=2 delims='" %%m in ('findstr /b "OPT_MACADDR=" "%VMDIR%\local\options"') do set "MAC=%%m"
+set "MACD=!MAC::=-!"
+echo [VM] Waiting for the VM (MAC !MAC!) to come up on 192.168.56.x ...
+set "HOST="
+for /l %%t in (1,1,30) do if not defined HOST call :findvm
+if not defined HOST ( echo Could not find the VM on the host-only network. & set /p "HOST=Type the VM IP shown in VirtualBox: " )
 echo [VM] QNX VM is up at %HOST%  (if asked for a password, it is: root)
 set "DEST=root@%HOST%"
 
@@ -124,6 +133,12 @@ echo   Done. Tell Claude "captured" - it will analyse qnx-results and update the
 echo.
 if not defined AXIOM_AUTO pause
 exit /b 0
+
+:findvm
+for /l %%n in (101,1,115) do ping -n 1 -w 200 192.168.56.%%n >nul
+for /f "tokens=1" %%a in ('arp -a ^| findstr /i "!MACD!"') do set "HOST=%%a"
+if not defined HOST ping -n 5 127.0.0.1 >nul
+goto :eof
 
 :fail
 echo.
