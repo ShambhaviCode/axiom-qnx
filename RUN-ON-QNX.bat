@@ -60,17 +60,20 @@ set "SSHOPT=%SSHOPT% -i "%KEY%""
 set "VMDIR=%USERPROFILE%\axiom-qnx-vm"
 if not exist "%VMDIR%" mkdir "%VMDIR%"
 pushd "%VMDIR%"
-echo [VM] Building the QNX 8.0 VirtualBox image in %VMDIR% (first time: a few minutes)...
+echo.
+echo [VM] Building the QNX 8.0 VirtualBox image in %VMDIR%
+echo [VM] This takes 5-15 minutes the first time. Progress shows below. DO NOT close this window.
+echo.
 rem mkqnximage.bat hands its arguments to bash: pass the key path with forward slashes and no quotes
 set "KEYU=%KEY:\=/%"
-call mkqnximage --type=vbox --ssh-ident=%KEYU%.pub --build > "%RES%\mkqnximage.log" 2>&1
-if errorlevel 1 call mkqnximage --type=vbox --build >> "%RES%\mkqnximage.log" 2>&1
+call mkqnximage --type=vbox --ssh-ident=%KEYU%.pub --build
+if errorlevel 1 call mkqnximage --type=vbox --build
 echo [VM] Booting...
-call mkqnximage --run=-h >> "%RES%\mkqnximage.log" 2>&1
+call mkqnximage --run=-h
 set "HOST="
 for /f "delims=" %%i in ('mkqnximage --getip 2^>nul') do set "HOST=%%i"
 popd
-if not defined HOST ( type "%RES%\mkqnximage.log" & echo Could not get the VM address. & set /p "HOST=Type the VM IP shown in VirtualBox: " )
+if not defined HOST ( echo Could not get the VM address. & set /p "HOST=Type the VM IP shown in VirtualBox: " )
 echo [VM] QNX VM is up at %HOST%  (if asked for a password, it is: root)
 set "DEST=root@%HOST%"
 
