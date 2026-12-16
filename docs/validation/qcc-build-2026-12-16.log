@@ -1,0 +1,43 @@
+AXIOM qcc build  Wed 12/16/2026  8:11:24.87
+SDP: C:\Users\Shambhavi\qnx800\qnxsdp-env.bat
+QNX_TARGET=C:/Users/Shambhavi/qnx800/target/qnx
+cc: targets available in C:/Users/Shambhavi/qnx800/host/win64/x86_64/etc/qcc:
+	12.2.0,gcc_ntoaarch64le
+	12.2.0,gcc_ntoaarch64le_cxx
+	12.2.0,gcc_ntoaarch64le_gpp
+	12.2.0,gcc_ntox86_64	(default)
+	12.2.0,gcc_ntox86_64_cxx
+	12.2.0,gcc_ntox86_64_gpp
+
+===== x86_64 : axiom-probe
+exit=0
+===== x86_64 : axiom-kev
+exit=0
+ Volume in drive C has no label.
+ Volume Serial Number is B409-81AC
+
+ Directory of C:\Users\Shambhavi\gh-work\axiom-qnx\target\build\qnx-x86_64
+
+12/16/2026  08:12 AM    <DIR>          .
+12/16/2026  08:11 AM    <DIR>          ..
+12/16/2026  08:12 AM             23304 axiom-kev
+12/16/2026  08:12 AM            143688 axiom-probe
+               2 File(s)         166992 bytes
+               2 Dir(s)    261581778944 bytes free
+
+===== aarch64le : axiom-probe
+exit=0
+===== aarch64le : axiom-kev
+exit=0
+ Volume in drive C has no label.
+ Volume Serial Number is B409-81AC
+
+ Directory of C:\Users\Shambhavi\gh-work\axiom-qnx\target\build\qnx-aarch64le
+
+12/16/2026  08:15 AM    <DIR>          .
+12/16/2026  08:13 AM    <DIR>          ..
+12/16/2026  08:15 AM             23928 axiom-kev
+12/16/2026  08:14 AM            141240 axiom-probe
+               2 File(s)         165168 bytes
+               2 Dir(s)    261491884032 bytes free
+===== done

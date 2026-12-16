@@ -11,6 +11,7 @@
 <p align="center">
   <a href="https://github.com/ShambhaviCode/axiom-qnx/actions/workflows/ci.yml"><img src="https://github.com/ShambhaviCode/axiom-qnx/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/QNX-OS%208.0-00D9FF" alt="QNX OS 8.0">
+  <img src="https://img.shields.io/badge/qcc%2012.2-x86__64%20%7C%20aarch64le%20%E2%9C%93-2ea44f" alt="Builds with qcc">
   <img src="https://img.shields.io/badge/C-gnu11-555" alt="C">
   <img src="https://img.shields.io/badge/Python-3%20stdlib-3776AB" alt="Python">
   <img src="https://img.shields.io/badge/TypeScript-React%2018-3178C6" alt="TypeScript">
@@ -28,7 +29,7 @@
 <p align="center"><img src="assets/readme/hero.png" alt="AXIOM: catch real-time bugs on QNX" width="860"></p>
 
 > [!NOTE]
-> Built for the **QNX Global Hackathon 2026** (category: Developer Tooling & Host Tools). The QNX target code (`platform_qnx.c`, `resmgr_qnx.c`, `axiom-kev`) is written against the documented SDP 8.0 APIs and type-checked against their signatures, but it **has not yet been compiled with `qcc` or run on a QNX target**. Every measured number in this README comes from the POSIX build of the same probe on a Linux dev host, and every session is labelled with where it came from. [`RUN-ON-QNX-VM.bat`](RUN-ON-QNX-VM.bat) does the whole QNX build-and-capture run in one step. Details: [`docs/VALIDATION.md`](docs/VALIDATION.md).
+> Built for the **QNX Global Hackathon 2026** (category: Developer Tooling & Host Tools). **AXIOM builds with QNX SDP 8.0's `qcc` 12.2.0 for x86_64 and aarch64le with zero warnings** ([build log](docs/validation/qcc-build-2026-12-16.log), [binary report](docs/validation/qnx-binaries.txt), binaries in [`dist/qnx/`](dist/qnx)). It **has not yet been run on a QNX target**: the QNX 8.0 VM image is built, but this author's PC can't run it at usable speed (Windows' hypervisor blocks VT-x). Every measured number in this README comes from the POSIX build of the same probe on a Linux dev host, and every session is labelled with where it came from. Details: [`docs/VALIDATION.md`](docs/VALIDATION.md).
 
 ---
 
@@ -102,6 +103,8 @@ Keyboard: `Ctrl/⌘ K` command palette, `1–8` screens, `?` shortcuts. In the t
 ---
 
 ## 🛰️ Run it on QNX OS 8.0
+
+**Just build it (Windows + QNX SDP 8.0):** double-click [`BUILD-WITH-QCC.bat`](BUILD-WITH-QCC.bat), or use the prebuilt binaries in [`dist/qnx/`](dist/qnx).
 
 **One click (Windows + QNX SDP 8.0 + VirtualBox):** double-click [`RUN-ON-QNX-VM.bat`](RUN-ON-QNX-VM.bat). It finds your SDP, builds `axiom-probe` and `axiom-kev` with `qcc`, creates and boots a QNX 8.0 VM with `mkqnximage`, captures `baseline`, `inversion` and `inversion-pi`, and copies everything back to `qnx-results\` with a full `run.log`. [`RUN-ON-QNX.bat`](RUN-ON-QNX.bat) does the same against a Raspberry Pi or a VM you already have running.
 
@@ -182,7 +185,8 @@ More: [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [TRACE_FORMAT.md](docs/TRACE_FO
 
 | Question | Answer |
 |---|---|
-| Has this run on QNX? | **Not yet.** The QNX layer is written against the SDP 8.0 documentation and type-checked against its signatures. The `qcc` build and target capture are one script away (`RUN-ON-QNX-VM.bat`), and the results will go into [`docs/VALIDATION.md`](docs/VALIDATION.md). |
+| Does it build for QNX? | **Yes.** `qcc` 12.2.0 from SDP 8.0 builds `axiom-probe` and `axiom-kev` for x86_64 and aarch64le, exit 0 with zero `-Wall -Wextra` warnings. The binaries are QNX ELF executables (`/usr/lib/ldqnx-64.so.2`) linking `MsgSend`/`MsgReceive`/`MsgReply`, `MsgSendPulse`, `resmgr_attach`, `TraceEvent`, `ThreadCtl` and `libtraceparser.so.1`. See [`docs/validation/`](docs/validation). |
+| Has it run on QNX? | **Not yet.** A QNX 8.0 VirtualBox image is built with `mkqnximage`, but on the author's PC Windows' hypervisor forces VirtualBox into a slow fallback mode, so the VM never finishes booting. On a Raspberry Pi or a PC with VT-x free, `RUN-ON-QNX.bat` / `RUN-ON-QNX-VM.bat` do the capture in one step. |
 | Where do the numbers come from? | The POSIX build of the same probe on a Linux dev host: real threads, real `SCHED_FIFO`, real timing, but emulated message passing and no kernel trace. |
 | How do I tell sessions apart? | Every session carries a kind on every screen: `measured-qnx` (the only QNX evidence), `measured-devhost`, or `synthetic` (from `axiom simulate`, a fixed-priority scheduler model, never a measurement). |
 | Can a trace be silently wrong? | No. Blocks are CRC-32 framed, sequence numbers are per source, drops are counted, and every trace is graded *intact*, *degraded* or *corrupt*. |
@@ -256,6 +260,8 @@ axiom-qnx/
 ├── docs/                  architecture, trace format, QNX research, timing, validation, demo script
 ├── assets/readme/         images used in this README
 ├── .github/workflows/     CI and GitHub Pages deploy
+├── dist/qnx/              qcc-built QNX 8.0 binaries (x86_64, aarch64le)
+├── BUILD-WITH-QCC.bat     one-click qcc build for both QNX targets
 ├── RUN-ON-QNX-VM.bat      one-click QNX VM build + capture
 └── RUN-ON-QNX.bat         build + capture on a Pi or running VM
 ```
@@ -271,6 +277,7 @@ axiom-qnx/
 | Kernel trace parsing and alignment (`test_ktrace.py`) | 6 |
 | Statistics, including the tail test (`test_stats.py`) | 6 |
 | End to end: simulator oracle, real probe run, compare, AI number guard (`test_pipeline.py`) | 9 |
+| QNX SDP 8.0 `qcc` build, x86_64 + aarch64le (`BUILD-WITH-QCC.bat`) | ✓ 0 warnings |
 | Frontend strict type check + production build | ✓ |
 
 29 host tests plus the C suites. CI runs all of them on every push, and GitHub Pages redeploys the workstation.
@@ -278,7 +285,8 @@ axiom-qnx/
 <details>
 <summary><b>Known limitations</b></summary>
 
-- The QNX path has not been compiled in CI, because there's no SDP licence there. Build it with your SDP and record the result in `docs/VALIDATION.md`.
+- The QNX build isn't in CI, because there's no SDP licence there. It was built locally with `BUILD-WITH-QCC.bat` (log in `docs/validation/`).
+- No capture has run on a QNX target yet.
 - Live status is on the target (`cat /dev/axiom`). The workstation analyses recorded sessions and says so ("Recorded · offline").
 - Probe-tier attribution of preemption is an upper bound. Exact preemption needs the kernel trace.
 - `axiom-kev` emits thread states and user string events only. Thread names come from `traceprinter` when it's used.

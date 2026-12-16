@@ -9,8 +9,9 @@ AXIOM is held to the standard it applies to traces: say what was verified, how, 
 | Host engine, diagnostics, AI guard | Built and tested (29 tests) |
 | Priority-inversion experiment | Reproduced and diagnosed on a Linux dev host (POSIX build): 153 → 0 misses with priority inheritance |
 | Workstation | Built, deployed, loads all samples |
-| QNX layer (`platform_qnx.c`, `resmgr_qnx.c`, `axiom-kev`) | Type-checked against documented SDP 8.0 signatures. **Not yet compiled with `qcc`, not yet run on a QNX target** |
-| One-step QNX run | `RUN-ON-QNX.bat` / `target/scripts/qnx-validate.sh` are ready; no QNX target was available to the author before the deadline |
+| QNX build | **Built with QNX SDP 8.0 `qcc` 12.2.0 for x86_64 and aarch64le, exit 0, zero `-Wall -Wextra` warnings** (2026-12-16). Log: [`validation/qcc-build-2026-12-16.log`](validation/qcc-build-2026-12-16.log). Binary report with linked QNX symbols and SHA-256: [`validation/qnx-binaries.txt`](validation/qnx-binaries.txt) |
+| Run on a QNX target | **Not yet.** A QNX 8.0 VirtualBox image (instrumented `procnto-smp-instr`) was built with `mkqnximage`, but on the author's PC Windows' hypervisor forces VirtualBox into its NEM fallback. The guest entered the QNX kernel, but its clock fell 401 s behind and the network never came up. Needs a Pi, or a PC with VT-x available |
+| One-step QNX run | `BUILD-WITH-QCC.bat`, `RUN-ON-QNX.bat`, `RUN-ON-QNX-VM.bat`, `target/scripts/qnx-validate.sh` |
 
 ## Automated tests
 | Suite | Command | What it proves | Status (2026-12-13, Linux x86_64 dev host) |

@@ -1,0 +1,32 @@
+# AXIOM binaries built with QNX SDP 8.0 qcc 12.2.0 on 2026-12-16 (BUILD-WITH-QCC.bat)
+
+## aarch64le/axiom-kev
+ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=4310a9df1a9f972d9bc200031c118ca5, with debug_info, not stripped
+0x0000000000000001 (NEEDED)             Shared library: [libtraceparser.so.1]
+0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+## aarch64le/axiom-probe
+ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=33f41b0fe63f86e291fc49c5b92744b2, with debug_info, not stripped
+0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+## x86_64/axiom-kev
+ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=15412620c464e012dae327b669bf556b, with debug_info, not stripped
+0x0000000000000001 (NEEDED)             Shared library: [libtraceparser.so.1]
+0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+## x86_64/axiom-probe
+ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=cfa273004cfa9470c5d522d969053d0d, with debug_info, not stripped
+0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+
+## QNX API symbols linked by x86_64/axiom-probe
+ChannelCreate ConnectAttach MsgReceive MsgReceivePulse MsgReply MsgSend MsgSendPulse ThreadCtl TraceEvent dispatch_block iofunc_func_init resmgr_attach timer_create 
+
+## libtraceparser symbols linked by x86_64/axiom-kev
+traceparser traceparser_cs traceparser_cs_range traceparser_init 
+
+## SHA-256
+46cada8dbc4f423169f038cad096c1dd15ca01c76d6f0b4f2ef12f85ebd18a48  aarch64le/axiom-kev
+609af34551be723b132f68f88e43893d97ca48a35da64945e2db97631f6bbfc8  aarch64le/axiom-probe
+0aaf5f2d8de123178cd5ab0e3b8e351d45a8daf39abaf7787688284f02c0689e  x86_64/axiom-kev
+0ac94cd2b65ce3a58fc637b49cc1d9ca0a6285c31d2e5f8f6a89dd6777cec198  x86_64/axiom-probe
